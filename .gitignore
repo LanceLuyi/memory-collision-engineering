@@ -17,5 +17,7 @@ Thumbs.db
 *~
 
 # 编辑器
-.vscode/
+# .vscode/settings.json 必须提交：它固定 .ps1 编码为 utf8bom，是 P0 防线的一部分
+.vscode/*
+!.vscode/settings.json
 .idea/

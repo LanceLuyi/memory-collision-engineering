@@ -1,0 +1,10 @@
+{
+  "files.encoding": "utf8bom",
+  "files.eol": "\r\n",
+  "[powershell]": {
+    "files.encoding": "utf8bom"
+  },
+  "[markdown]": {
+    "files.encoding": "utf8"
+  }
+}
