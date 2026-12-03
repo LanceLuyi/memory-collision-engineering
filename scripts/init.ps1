@@ -79,6 +79,7 @@ $dirs = @(
 foreach ($d in $dirs) { New-Dir -Parts $d | Out-Null }
 
 $today = Get-Date -Format 'yyyy-MM-dd'
+$validUntil = (Get-Date).AddDays(30).ToString('yyyy-MM-dd')
 $expId = 'EXP-0001'
 
 # ---- 经验条目 ----
@@ -87,14 +88,20 @@ $exp = @"
 id: $expId
 type: 经验
 title: 把这里换成你的第一条经验标题
+grain: tactic
+outcome: 成功策略
 importance: 待评级
 weight: 0
 status: 待评级
+confidence: 单次有效
 uses: 0
 wins: 0
 losses: 0
 created: $today
 updated: $today
+last_used: $today
+last_validated: $today
+valid_until: $validUntil
 tags: []
 source: 第一次使用
 aliases: [$expId]
@@ -108,15 +115,31 @@ aliases: [$expId]
 - 触发条件：
 - 不适用：
 
+## 前提条件
+- 适用环境 / 前提（工具版本、对象类型、约束）：
+
 ## 做法
 1. ...
 
+## 预期结果
+- 按这条做法，期望达到什么效果。
+
+## 实际结果
+- 尚未复现，待首次使用后回填。
+
+## 反例与失效条件
+- 什么情况下这条经验会失灵；出现哪些信号就不要再套用。
+
 ## 证据
-- 来源任务：
+- 来源任务：[[S-$today]]
+- 结果：
 
 ## 使用记录
-| 日期 | 场景 | 星级 | 权重变化 | 结果 |
-|---|---|---|---|---|
+| 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
+|---|---|---|---|---|---|---|
+
+## 关联
+- [[X-001]]
 "@
 Write-VaultFile -Path (Get-Path @('10-经验库', "$expId-示例经验.md")) -Content $exp
 
@@ -209,15 +232,16 @@ $index = @"
 
 ## 一览
 
-| 编号 | 什么时候用（触发） | 一句话做法 | 别用的时候 | 权重 | 状态 | 出过几次力 |
-|---|---|---|---|---|---|---|
-| $expId |  |  |  | L0 | 待评级 | 0 次 |
+| 编号 | 颗粒度 | 什么时候用（触发） | 一句话做法 | 别用的时候 | 权重 | 状态 | 置信度 | 出过几次力 |
+|---|---|---|---|---|---|---|---|---|
+| $expId | tactic |  |  |  | L0 | 待评级 | 单次有效 | 0 次 |
 
 ## 索引维护规则
 
-1. 新增经验：先建 \`EXP-\` 文件，再在本表加一行。
-2. 权重变化：同步改「权重」列（\`L\` + 数字），与文件 frontmatter 保持一致。
+1. 新增经验：先建 ``EXP-`` 文件，再在本表加一行。没进本表的，视为未入库。
+2. 权重变化：同步改「权重」列（``L`` + 数字），与文件 frontmatter 保持一致。
 3. 状态变化：转「待废弃」的移到末尾「已归档」区。
+4. 建条目前先按 tags / 触发词 / aliases 查重；相似条目并入旧条目，不重复新建。
 "@
 Write-VaultFile -Path (Get-Path @('10-经验库', '_索引.md')) -Content $index
 
@@ -226,8 +250,8 @@ $collide = @"
 
 > 两条经验对同一决策给出不同做法时，在这里留一行，并在回复中当场展示给主人。
 
-| 日期 | 经验 A | 权重 A | 经验 B | 权重 B | 采用 | 理由 | 执行结果 |
-|---|---|---|---|---|---|---|---|
+| 日期 | 经验 A | 权重 A | 经验 B | 权重 B | 采用 | 理由 | 执行结果 | 复盘结论 |
+|---|---|---|---|---|---|---|---|---|
 "@
 Write-VaultFile -Path (Get-Path @('10-经验库', '_碰撞记录.md')) -Content $collide
 
@@ -237,15 +261,20 @@ $tpl = @"
 id: EXP-XXXX
 type: 经验
 title: 
+grain: tactic
+outcome: 成功策略
 importance: 待评级
 weight: 0
 status: 待评级
+confidence: 单次有效
 uses: 0
 wins: 0
 losses: 0
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 last_used: YYYY-MM-DD
+last_validated: YYYY-MM-DD
+valid_until: YYYY-MM-DD
 tags: []
 source: 
 aliases: [EXP-XXXX]
@@ -253,19 +282,37 @@ aliases: [EXP-XXXX]
 
 # EXP-XXXX｜
 
-> 一句话说明。
+> 一句话说明：什么情况下用这条经验，做法是什么。
 
 ## 适用场景
-- 触发：
+- 触发条件：
 - 不适用：
 
+## 前提条件
+- 适用环境 / 前提（工具版本、对象类型、约束）：
+
 ## 做法
+1. ...
+
+## 预期结果
+- 按这条做法，期望达到什么效果。
+
+## 实际结果
+- 落地后真实结果如何；与预期的偏差在哪。
+
+## 反例与失效条件
+- 什么情况下这条经验会失灵；出现哪些信号就不要再套用。
 
 ## 证据
+- 来源任务：[[S-YYYY-MM-DD]]
+- 结果：
 
 ## 使用记录
-| 日期 | 场景 | 星级 | 权重变化 | 结果 |
-|---|---|---|---|---|
+| 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
+|---|---|---|---|---|---|---|
+
+## 关联
+- [[EXP-0001]]
 "@
 Write-VaultFile -Path (Get-Path @('.dsh', '模板', 'EXP-模板.md')) -Content $tpl
 

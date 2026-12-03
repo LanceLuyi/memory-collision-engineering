@@ -1,16 +1,17 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Memory Collision Engineering 校验器 — 结构完整性 / 命名规范 / frontmatter / 链接 / 待办有效期检查。
+    Memory Collision Engineering 校验器 — 结构完整性 / 命名规范 / frontmatter / 链接 / 时效 / 经验质量检查。
 
 .DESCRIPTION
-    这是本仓库 SOP 的"可执行内核"。它把四条硬约束变成机器可判定的检查：
-      1. 结构：三/四层目录存在，文件落在正确的层里
-      2. 命名：EXP-四位 / X-三位 / S-YYYY-MM-DD / SA-主题
-      3. 内容：frontmatter 必填字段、类型、层级、SA 页必须双链指回
-      4. 时效：待办必须带「有效期至」与「到期动作」（源自 Hy-Memory L7 意图过期机制）
+    这是本仓库 SOP 的"可执行内核"。它把硬约束变成机器可判定的检查：
+      1. 结构：四层目录存在，文件落在正确的层里
+      2. 命名：EXP-四位 / X-三位 / S-YYYY-MM-DD / SA-主题；id 与文件名一致
+      3. 内容：frontmatter 必填字段、枚举合法、计数一致、SA 页必须双链指回
+      4. 时效：待办必须带「有效期至」与「到期动作」；经验需定期复核
+      5. 质量：段落齐全、候选有来源双链、索引完整、重复条目提示、长期未使用提示
 
-    退出码：0 = 通过（可能有 warning）；1 = 有 error。
+    退出码：0 = 通过（可能有 warning）；1 = 有 error（Strict 下 warning 也算 error）。
 
 .PARAMETER Vault
     库根目录。默认取脚本所在目录的上一级（即仓库根）。
@@ -39,7 +40,7 @@ function Read-TextFile {
     return [System.IO.File]::ReadAllText($Path, $Utf8NoBom)
 }
 
-$issues   = New-Object System.Collections.Generic.List[string]
+$issues    = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
 
 function Add-Issue   { param([string]$m) $script:issues.Add($m) }
@@ -75,6 +76,32 @@ function Get-FirstBodyLine {
     return $null
 }
 
+function Parse-Date {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+    try {
+        return [datetime]::ParseExact($Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    } catch {
+        return $null
+    }
+}
+
+function Test-DateField {
+    param([string]$Value)
+    return $null -ne (Parse-Date $Value)
+}
+
+function Get-DateOrNull {
+    param([string]$Value)
+    return Parse-Date $Value
+}
+
+# 枚举约定（与 docs/库规范.md §4.1 保持一致）
+$ValidGrain     = @('tactic', 'rule', 'principle')
+$ValidOutcome   = @('成功策略', '失败教训', '中性')
+$ValidConfidence = @('单次有效', '多次复现', '稳定成熟')
+$ValidStatus    = @('待评级', '已验证', 'active', '待废弃', '已归档')
+
 # ---------- 1. 目录结构 ----------
 $layers = @{
     '10-经验库'    = '经验'
@@ -90,40 +117,61 @@ foreach ($layer in $layers.Keys) {
 
 # ---------- 2 & 3. 经验库 ----------
 $expDir = Join-Path $vault '10-经验库'
+$expEntries = @{}   # id -> 文件信息（路径、标题、tags）
 if (Test-Path -LiteralPath $expDir) {
-    Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
-        if ($_.Name.StartsWith('_')) { return }   # _索引.md / _碰撞记录.md 是台账，不做条目校验
+    $expFiles = Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse
+    foreach ($file in $expFiles) {
+        $rel = $file.FullName.Substring($vault.Length).TrimStart('\','/')
+        if ($file.Name.StartsWith('_')) { continue }   # 台账文件不做条目校验
 
-        $fm = Read-FrontMatter $_.FullName
-        if ($null -eq $fm) { Add-Issue "$rel : 缺少 frontmatter"; return }
+        $fm = Read-FrontMatter $file.FullName
+        if ($null -eq $fm) { Add-Issue "$rel : 缺少 frontmatter"; continue }
         $d = $fm.Data
+        $body = Read-TextFile -Path $file.FullName
 
-        foreach ($k in 'id','type','importance','weight','status') {
-            if (-not $d.ContainsKey($k)) { Add-Issue "$rel : 缺少字段 $k" }
+        foreach ($k in 'id','type','importance','weight','status','grain','outcome','confidence','uses','wins','losses','created','updated') {
+            if (-not $d.ContainsKey($k) -or [string]::IsNullOrWhiteSpace($d[$k])) { Add-Issue "$rel : 缺少字段 $k" }
         }
         if ($d['type'] -and $d['type'] -ne '经验') { Add-Issue "$rel : type 不是 经验" }
 
         # id 与文件名一致性
-        if ($d['id'] -and $_.BaseName -notlike "$($d['id'])-*") {
+        if ($d['id'] -and $file.BaseName -notlike "$($d['id'])-*") {
             Add-Issue "$rel : id 与文件名不一致（$($d['id'])）"
         }
         # 文件名规范 EXP-四位序号-短标题
-        if ($_.BaseName -notmatch '^EXP-\d{4}-') {
+        if ($file.BaseName -notmatch '^EXP-\d{4}-') {
             Add-Issue "$rel : 文件名不符合 EXP-四位序号-短标题"
         }
 
-        # 定级与状态合法性
+        # 枚举合法性
+        if ($d['grain'] -and $d['grain'] -notin $ValidGrain) {
+            Add-Issue "$rel : grain 非法（$($d['grain'])），允许 $($ValidGrain -join '/')"
+        }
+        if ($d['outcome'] -and $d['outcome'] -notin $ValidOutcome) {
+            Add-Issue "$rel : outcome 非法（$($d['outcome'])），允许 $($ValidOutcome -join '/')"
+        }
+        if ($d['confidence'] -and $d['confidence'] -notin $ValidConfidence) {
+            Add-Issue "$rel : confidence 非法（$($d['confidence'])），允许 $($ValidConfidence -join '/')"
+        }
         if ($d['importance'] -and $d['importance'] -notmatch '^(A([1-9]|10)|待评级)$') {
             Add-Issue "$rel : importance 非法（$($d['importance'])）"
         }
-        if ($d['status'] -and $d['status'] -notmatch '^(待评级|active|待废弃|已归档)$') {
-            Add-Issue "$rel : status 非法（$($d['status'])）"
+        if ($d['status'] -and $d['status'] -notin $ValidStatus) {
+            Add-Issue "$rel : status 非法（$($d['status'])），允许 $($ValidStatus -join '/')"
         }
-        if ($d['weight'] -and $d['weight'] -notmatch '^\d+$') {
-            Add-Issue "$rel : weight 非整数（$($d['weight'])）"
+
+        # 计数一致性
+        foreach ($n in 'uses','wins','losses','weight') {
+            if ($d[$n] -and $d[$n] -notmatch '^\d+$') { Add-Issue "$rel : $n 非整数（$($d[$n])）" }
         }
-        # 权重与状态的一致性：weight=0 只能处于待评级/待废弃
+        if ($d['wins'] -match '^\d+$' -and $d['uses'] -match '^\d+$' -and [int]$d['wins'] -gt [int]$d['uses']) {
+            Add-Issue "$rel : wins（$($d['wins'])）大于 uses（$($d['uses'])）"
+        }
+        if ($d['losses'] -match '^\d+$' -and $d['uses'] -match '^\d+$' -and [int]$d['losses'] -gt [int]$d['uses']) {
+            Add-Issue "$rel : losses（$($d['losses'])）大于 uses（$($d['uses'])）"
+        }
+
+        # 权重与状态一致性：weight=0 只能处于待评级/待废弃
         if ($d['weight'] -eq '0' -and $d['status'] -notin @('待废弃','待评级')) {
             Add-Issue "$rel : weight=0 但 status 是 $($d['status'])（应为 待废弃 或 待评级）"
         }
@@ -132,14 +180,98 @@ if (Test-Path -LiteralPath $expDir) {
             Add-Issue "$rel : 待评级状态但 importance 已定级"
         }
 
-        # 归档目录一致性
-        # 跨平台：Windows 用 \，Linux 用 /
-        $inDeprecated = $_.FullName -match '[\\/]99-待废弃[\\/]'
+        # 日期格式
+        foreach ($df in 'created','updated','last_used','last_validated','valid_until') {
+            if ($d.ContainsKey($df) -and -not [string]::IsNullOrWhiteSpace($d[$df]) -and -not (Test-DateField $d[$df])) {
+                Add-Issue "$rel : $df 日期格式非法（$($d[$df])），应为 YYYY-MM-DD"
+            }
+        }
+
+        # 归档目录一致性（跨平台路径分隔符）
+        $inDeprecated = $file.FullName -match '[\\/]99-待废弃[\\/]'
         if ($d['status'] -eq '待废弃' -and -not $inDeprecated) {
             Add-Issue "$rel : 待废弃文件不在 99-待废弃 目录"
         }
         if ($inDeprecated -and $d['status'] -ne '待废弃') {
             Add-Issue "$rel : 位于 99-待废弃 但 status 不是 待废弃"
+        }
+
+        # ---- 质量层 WARNING ----
+        # 段落齐全
+        foreach ($section in '适用场景','做法','证据','反例与失效条件') {
+            if ($body -notmatch "(?m)^##\s*$section") {
+                Add-Warning "$rel : 缺少章节「## $section」"
+            }
+        }
+        # 候选条目必须挂来源 S 双链
+        if ($d['status'] -eq '待评级' -and $body -notmatch '\[\[S-') {
+            Add-Warning "$rel : 待评级候选未双链来源 S- 记忆（证据段应挂 [[S-YYYY-MM-DD]]）"
+        }
+        # 时效与复核
+        $today = Get-Date
+        $validUntil = Get-DateOrNull $d['valid_until']
+        if ($null -ne $validUntil -and $validUntil -lt $today.Date) {
+            Add-Warning "$rel : valid_until（$($d['valid_until'])）已过期，需复核后续期"
+        }
+        $lastValidated = Get-DateOrNull $d['last_validated']
+        if ($null -ne $lastValidated -and $today.Subtract($lastValidated).TotalDays -gt 90) {
+            Add-Warning "$rel : 超过 90 天未复核（last_validated=$($d['last_validated'])）"
+        }
+        $lastUsed = Get-DateOrNull $d['last_used']
+        if ($null -ne $lastUsed -and $d['status'] -in @('active','已验证') -and $today.Subtract($lastUsed).TotalDays -gt 180) {
+            Add-Warning "$rel : 成熟条目超过 180 天未使用（last_used=$($d['last_used'])），考虑降级或归档"
+        }
+        $created = Get-DateOrNull $d['created']
+        if ($null -ne $created -and $d['status'] -eq '待评级' -and $today.Subtract($created).TotalDays -gt 30) {
+            Add-Warning "$rel : 候选条目滞留待评级超过 30 天，需晋升、降级或关闭"
+        }
+
+        if ($d['id']) { $expEntries[$d['id']] = @{ Path = $file.FullName; Rel = $rel; Title = $d['title']; Tags = $d['tags'] } }
+    }
+
+    # ---- 索引完整性 ----
+    $indexPath = Join-Path $expDir '_索引.md'
+    if (Test-Path -LiteralPath $indexPath) {
+        $indexBody = Read-TextFile -Path $indexPath
+        $indexedIds = [regex]::Matches($indexBody, 'EXP-\d{4}') | ForEach-Object { $_.Value } | Sort-Object -Unique
+        foreach ($id in $expEntries.Keys) {
+            if ($indexedIds -notcontains $id) {
+                Add-Warning "$($expEntries[$id].Rel) : 未登记进 _索引.md（没进索引视为未入库）"
+            }
+        }
+        foreach ($id in $indexedIds) {
+            if (-not $expEntries.ContainsKey($id)) {
+                Add-Warning "_索引.md : 指向不存在的条目 $id"
+            }
+        }
+    }
+
+    # ---- 重复条目检测（标题归一化后高相似提示）----
+    function Normalize-Title {
+        param([string]$Title)
+        if ([string]::IsNullOrWhiteSpace($Title)) { return '' }
+        $t = $Title.ToLower() -replace 'exp-\d{4}', '' -replace '[\s\-_/｜|，,。.、:：（）()]+', ''
+        return $t
+    }
+    $ids = @($expEntries.Keys)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        for ($j = $i + 1; $j -lt $ids.Count; $j++) {
+            $a = Normalize-Title $expEntries[$ids[$i]].Title
+            $b = Normalize-Title $expEntries[$ids[$j]].Title
+            if ($a -eq '' -or $b -eq '') { continue }
+            $setA = [System.Collections.Generic.HashSet[string]]::new()
+            foreach ($ch in $a.ToCharArray()) { [void]$setA.Add([string]$ch) }
+            $setB = [System.Collections.Generic.HashSet[string]]::new()
+            foreach ($ch in $b.ToCharArray()) { [void]$setB.Add([string]$ch) }
+            $inter = 0
+            foreach ($ch in $setA) { if ($setB.Contains($ch)) { $inter++ } }
+            $union = $setA.Count + $setB.Count - $inter
+            if ($union -gt 0) {
+                $jaccard = $inter / $union
+                if ($jaccard -ge 0.85) {
+                    Add-Warning "标题高度相似：$($ids[$i]) 与 $($ids[$j])（Jaccard $([math]::Round($jaccard,2))），查重后考虑合并"
+                }
+            }
         }
     }
 }
@@ -236,7 +368,7 @@ if ($warnings.Count -gt 0) {
     $warnings | ForEach-Object { Write-Host " - $_" }
 }
 if ($issues.Count -eq 0 -and (-not $Strict -or $warnings.Count -eq 0)) {
-    Write-Host "PASS：结构校验通过" -ForegroundColor Green
+    Write-Host "PASS：结构与质量校验通过" -ForegroundColor Green
     exit 0
 } elseif ($issues.Count -eq 0) {
     Write-Host "FAIL（-Strict）：存在 $($warnings.Count) 条警告" -ForegroundColor Red
