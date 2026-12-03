@@ -35,6 +35,16 @@ $validator = Join-Path $repoRoot 'scripts/validate.ps1'
 $noBom = New-Object System.Text.UTF8Encoding($false)
 $withBom = New-Object System.Text.UTF8Encoding($true)
 
+# 探测可用的 PowerShell 宿主：Windows PowerShell 5.1 用 powershell.exe，
+# PowerShell 7（含 Linux/macOS runner）用 pwsh。
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $script:PwshExe = 'pwsh'
+    $script:PwshArgs = @()
+} else {
+    $script:PwshExe = 'powershell.exe'
+    $script:PwshArgs = @('-ExecutionPolicy', 'Bypass')
+}
+
 function Read-Text { param([string]$P) [System.IO.File]::ReadAllText($P, $noBom) }
 function Write-Text { param([string]$P, [string]$T) [System.IO.File]::WriteAllText($P, $T, $withBom) }
 
@@ -46,7 +56,10 @@ function New-Sandbox {
 
 function Invoke-Validator {
     param([string]$Vault)
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $validator -Vault $Vault -Strict 2>&1 | Out-String
+    # 用当前 PowerShell 自己，不要硬编码 powershell.exe ——
+    # ubuntu runner 上没有 powershell.exe，只有 pwsh；写死会让 CI 全红而本机全绿，
+    # 正好是本项目最忌讳的那种"本机过、CI 挂"反过来。
+    $out = & $script:PwshExe @script:PwshArgs -NoProfile -File $validator -Vault $Vault -Strict 2>&1 | Out-String
     return $out
 }
 
