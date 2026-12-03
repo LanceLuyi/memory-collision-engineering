@@ -97,10 +97,12 @@ function Get-DateOrNull {
 }
 
 # 枚举约定（与 docs/库规范.md §4.1 保持一致）
+# 注：outcome 字段已废止——它与「归因」语义重复，且「失败教训」的 wins 计法无定义。
+#     经验的性质由 grain（颗粒度）+ 使用记录的「归因」共同表达。
 $ValidGrain     = @('tactic', 'rule', 'principle')
-$ValidOutcome   = @('成功策略', '失败教训', '中性')
 $ValidConfidence = @('单次有效', '多次复现', '稳定成熟')
 $ValidStatus    = @('待评级', '已验证', 'active', '待废弃', '已归档')
+$ValidAttribution = @('方法有效', '执行偏差', '情境不匹配', '外部因素', '未评级')
 
 # ---------- 1. 目录结构 ----------
 $layers = @{
@@ -129,8 +131,11 @@ if (Test-Path -LiteralPath $expDir) {
         $d = $fm.Data
         $body = Read-TextFile -Path $file.FullName
 
-        foreach ($k in 'id','type','importance','weight','status','grain','outcome','confidence','uses','wins','losses','created','updated') {
+        foreach ($k in 'id','type','importance','weight','status','grain','confidence','uses','wins','losses','created','updated') {
             if (-not $d.ContainsKey($k) -or [string]::IsNullOrWhiteSpace($d[$k])) { Add-Issue "$rel : 缺少字段 $k" }
+        }
+        if ($d.ContainsKey('outcome') -and -not [string]::IsNullOrWhiteSpace($d['outcome'])) {
+            Add-Warning "$rel : outcome 字段已废止（与「归因」重复），请删除"
         }
         if ($d['type'] -and $d['type'] -ne '经验') { Add-Issue "$rel : type 不是 经验" }
 
@@ -146,9 +151,6 @@ if (Test-Path -LiteralPath $expDir) {
         # 枚举合法性
         if ($d['grain'] -and $d['grain'] -notin $ValidGrain) {
             Add-Issue "$rel : grain 非法（$($d['grain'])），允许 $($ValidGrain -join '/')"
-        }
-        if ($d['outcome'] -and $d['outcome'] -notin $ValidOutcome) {
-            Add-Issue "$rel : outcome 非法（$($d['outcome'])），允许 $($ValidOutcome -join '/')"
         }
         if ($d['confidence'] -and $d['confidence'] -notin $ValidConfidence) {
             Add-Issue "$rel : confidence 非法（$($d['confidence'])），允许 $($ValidConfidence -join '/')"
@@ -179,6 +181,19 @@ if (Test-Path -LiteralPath $expDir) {
         if ($d['status'] -eq '待评级' -and $d['importance'] -ne '待评级') {
             Add-Issue "$rel : 待评级状态但 importance 已定级"
         }
+        # 状态与证据一致性（P1：晋升不依赖 uses，而依赖证据 + 人工确认）
+        #   已验证 / active 的条目必须挂来源 S- 双链，否则"已验证"没有依据。
+        if ($d['status'] -in @('已验证','active') -and $body -notmatch '\[\[S-') {
+            Add-Issue "$rel : status=$($d['status']) 但证据段未双链来源 S- 记忆（晋升需证据支撑）"
+        }
+        # 已验证 / active 的权重必须为正（weight=0 只属于 待评级 / 待废弃）
+        if ($d['status'] -in @('已验证','active') -and $d['weight'] -eq '0') {
+            Add-Issue "$rel : status=$($d['status']) 但 weight=0（晋升后权重必须为正）"
+        }
+        # 已验证 的条目不应长期无复核记录
+        if ($d['status'] -eq '已验证' -and -not $d.ContainsKey('last_validated')) {
+            Add-Warning "$rel : status=已验证 但缺 last_validated（晋升需人工复核记录）"
+        }
 
         # 日期格式
         foreach ($df in 'created','updated','last_used','last_validated','valid_until') {
@@ -197,12 +212,22 @@ if (Test-Path -LiteralPath $expDir) {
         }
 
         # ---- 质量层 WARNING ----
-        # 段落齐全
-        foreach ($section in '适用场景','做法','证据','反例与失效条件') {
+        # 段落齐全：核心三段对所有条目强制；
+        # 「反例与失效条件」只对 rule / principle 强制——
+        #   tactic 级经验是"明确场景下的具体做法"，边界已写在「适用场景」里，
+        #   强求反例只会逼人编一个假反例，比没有更糟。
+        $requiredSections = @('适用场景','做法','证据')
+        if ($d['grain'] -in @('rule','principle')) {
+            $requiredSections += '反例与失效条件'
+        }
+        foreach ($section in $requiredSections) {
             if ($body -notmatch "(?m)^##\s*$section") {
                 Add-Warning "$rel : 缺少章节「## $section」"
             }
         }
+        # 明确不校验的段落：前提条件 / 预期结果 / 实际结果
+        #   这三段是"事后填"的（实际结果只有用过才知道），
+        #   而校验发生在条目刚建时。强制校验等于逼人编造。
         # 候选条目必须挂来源 S 双链
         if ($d['status'] -eq '待评级' -and $body -notmatch '\[\[S-') {
             Add-Warning "$rel : 待评级候选未双链来源 S- 记忆（证据段应挂 [[S-YYYY-MM-DD]]）"
@@ -330,7 +355,7 @@ if (Test-Path -LiteralPath $saDir) {
 }
 
 # ---------- 1. 第四类内容扫描 ----------
-$allowedDirs = @('10-经验库','20-主人资料库','30-记忆库','90-判断','.dsh','.obsidian','.git','.github','docs','scripts','examples')
+$allowedDirs = @('10-经验库','20-主人资料库','30-记忆库','90-判断','.dsh','.obsidian','.git','.github','.vscode','docs','scripts','examples')
 Get-ChildItem -LiteralPath $vault -Directory -Force | Where-Object { $_.Name -notin $allowedDirs } | ForEach-Object {
     Add-Warning "未归类目录：$($_.Name)"
 }

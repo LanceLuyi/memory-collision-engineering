@@ -17,6 +17,13 @@ jobs:
         shell: pwsh
         run: $PSVersionTable.PSVersion.ToString()
 
+      # P0 门禁：所有 .ps1 必须是 UTF-8 with BOM。
+      # 否则 Windows PowerShell 5.1 会把中文读成 GBK 乱码并解析失败，
+      # 而 CI（PS 7）却是绿的 —— 本机红 / CI 绿是最坏的组合。
+      - name: Check BOM
+        shell: pwsh
+        run: ./scripts/check-bom.ps1
+
       - name: Validate example vault
         shell: pwsh
         run: ./scripts/validate.ps1 -Vault ./examples/示例库 -Strict

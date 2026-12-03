@@ -3,11 +3,10 @@ id: EXP-0001
 type: 经验
 title: 不熟的功能先查活跃开源项目，对比后借设计不借代码
 grain: rule
-outcome: 成功策略
 importance: A7
 weight: 7
 status: active
-confidence: 单次有效
+confidence: 多次复现
 uses: 1
 wins: 1
 losses: 0

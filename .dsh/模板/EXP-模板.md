@@ -3,7 +3,6 @@ id: EXP-XXXX
 type: 经验
 title: 
 grain: tactic
-outcome: 成功策略
 importance: 待评级
 weight: 0
 status: 待评级
@@ -43,6 +42,7 @@ aliases: [EXP-XXXX]
 
 ## 反例与失效条件
 - 什么情况下这条经验会失灵；出现哪些信号就不要再套用。
+- （`grain: tactic` 时此项可留空；`rule` / `principle` 必填）
 
 ## 证据
 - 来源任务：[[S-YYYY-MM-DD]]

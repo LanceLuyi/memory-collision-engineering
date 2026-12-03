@@ -81,11 +81,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate.ps1
 |---|---|---|
 | 1 | 四层目录存在；文件不得落在未归类目录 | ERROR |
 | 2 | 命名规范：`EXP-四位` / `X-三位` / `S-YYYY-MM-DD` / `SA-主题`；id 与文件名一致 | ERROR |
-| 3 | frontmatter 必填字段、枚举合法（`grain` / `outcome` / `confidence` / `status`）、计数一致（`wins/losses ≤ uses`）、`weight=0` 必须处于待评级/待废弃 | ERROR |
+| 3 | frontmatter 必填字段、枚举合法（`grain` / `confidence` / `status`）、计数一致（`wins/losses ≤ uses`）、`weight=0` 必须处于待评级/待废弃 | ERROR |
 | 4 | `SA-` 页必须双链指回 `EXP-`/`X-`/`S-`（SA 页不得凭空产生新事实） | ERROR |
 | 5 | 待办必须带「有效期至」+「到期动作」 | WARNING |
 | 6 | `X-` 正文首个内容行必须以 `X` 开头 | ERROR |
-| 7 | 经验段落齐全（适用场景/做法/证据/反例与失效条件）；候选条目双链来源 `S-` 记忆；条目已登记进索引；无标题高相似重复 | WARNING |
+| 7 | 经验段落：`适用场景`/`做法`/`证据` 必填；`反例与失效条件` **仅 rule/principle 必填**；候选条目双链来源 `S-` 记忆；条目已登记进索引；无标题高相似重复 | WARNING |
 | 8 | 时效复核：超 90 天未复核、`valid_until` 过期、成熟条目超 180 天未使用、候选滞留超 30 天 | WARNING |
 
 CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与初始化产物的 Strict 校验。
@@ -108,12 +108,12 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 ### 2. 状态晋升流水线
 
 ```
-待评级 ──证据达标──> 已验证 ──人工复核成熟──> active ──weight=0──> 待废弃 ──人决定──> 已归档/删除
+待评级 ──有来源双链 + 人工确认──> 已验证 ──人工复核成熟──> active ──weight=0──> 待废弃 ──人决定──> 已归档/删除
 ```
 
-- `待评级 → 已验证`：`uses ≥ 2` 且 `wins/uses ≥ 0.5`，有来源记忆双链。
-- `已验证 → active`：`uses ≥ 5` 且近 90 天胜率稳定，经人工复核确认。
-- 晋升是证据驱动；Agent 不自行定 A 级，候选滞留超 30 天会被提示处理。
+- `待评级 → 已验证`：**有来源记忆双链 + 使用者人工确认**。不用 `uses` 当门槛——候选条目本就不该被当方法执行，用次数卡它会死锁。
+- `已验证 → active`：`uses ≥ 5` 且近 90 天胜率稳定，经人工复核确认（此时才参考次数，因为它确实在被使用）。
+- 晋升后 `weight` 必须为正且有 `last_validated`；Agent 不自行定 A 级，候选滞留超 30 天会被提示处理。
 
 ### 3. 冲突当场亮出来
 
@@ -218,6 +218,35 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 - **待办有效期** → Hy-Memory（腾讯混元）的 L7「意图带有效期」层设计
 - **Standing Answer 双链** → Hindsight 的 Observations 层：新证据只 refine 不覆盖
 - **"先查活跃开源项目再自研"** → 见 `EXP-0001`
+
+---
+
+## 跨平台与 BOM 约束
+
+脚本在 **Windows PowerShell 5.1**、**PowerShell 7**、**Linux (ubuntu-latest)** 下均可运行：
+
+- 路径一律用 `Join-Path` 逐段拼接，不硬编码 `\` 或 `/`
+- 文本读写显式指定 UTF-8 **无 BOM**（`System.IO.File::WriteAllText` / `ReadAllText`），避免 frontmatter 解析受 BOM 干扰
+- 校验器对**带 BOM** 的历史文件也容错
+
+### ⚠️ 但 `.ps1` 脚本本身必须是 UTF-8 **with** BOM
+
+Windows PowerShell 5.1 会把**无 BOM 的 UTF-8** 当系统 ANSI 代码页（简体中文 Windows 上是 GBK）读取：中文注释和字符串变成乱码，**在解析阶段就失败**。
+
+```
+$ValidStatus = @('寰呰瘎绾?, '宸查獙璇?', ...)   ← 中文被当 GBK 读
+Unexpected token ... Missing argument in parameter list
+```
+
+PowerShell 7 默认按 UTF-8 读，所以 **CI 是绿的、你本机的 5.1 却崩** —— 最坏的一种分裂。
+
+防护：
+
+1. `scripts/check-bom.ps1` 作为 CI 门禁（**纯 ASCII 编写**，所以它自己在无 BOM 时也能跑出清晰报错，而不是乱码崩溃）
+2. `.vscode/settings.json` 已把 `.ps1` 编码固定为 `utf8bom`
+3. 提交前本地跑：`pwsh ./scripts/check-bom.ps1`
+
+CI 用 `ubuntu-latest`，其 runner 自带 PowerShell 7（`shell: pwsh`），无需安装。
 
 ---
 
