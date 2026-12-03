@@ -31,6 +31,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $vault = (Resolve-Path -LiteralPath $Vault).Path
 
+# 显式 UTF-8 无 BOM 解码，兼容 PS 5.1 与 PS 7：
+#   Get-Content -Encoding UTF8 在 5.1 会把 BOM 当字符，导致首行 `---` 匹配失败。
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+function Read-TextFile {
+    param([string]$Path)
+    return [System.IO.File]::ReadAllText($Path, $Utf8NoBom)
+}
+
 $issues   = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
 
@@ -39,7 +47,7 @@ function Add-Warning { param([string]$m) $script:warnings.Add($m) }
 
 function Read-FrontMatter {
     param([string]$Path)
-    $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8)
+    $lines = @((Read-TextFile -Path $Path) -split "`r?`n")
     if ($lines.Count -lt 3 -or $lines[0].Trim() -ne '---') { return $null }
     $end = -1
     for ($i = 1; $i -lt $lines.Count; $i++) {
@@ -84,7 +92,7 @@ foreach ($layer in $layers.Keys) {
 $expDir = Join-Path $vault '10-经验库'
 if (Test-Path -LiteralPath $expDir) {
     Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($vault.Length).TrimStart('\')
+        $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
         if ($_.Name.StartsWith('_')) { return }   # _索引.md / _碰撞记录.md 是台账，不做条目校验
 
         $fm = Read-FrontMatter $_.FullName
@@ -125,7 +133,8 @@ if (Test-Path -LiteralPath $expDir) {
         }
 
         # 归档目录一致性
-        $inDeprecated = $_.FullName -match '\\99-待废弃\\'
+        # 跨平台：Windows 用 \，Linux 用 /
+        $inDeprecated = $_.FullName -match '[\\/]99-待废弃[\\/]'
         if ($d['status'] -eq '待废弃' -and -not $inDeprecated) {
             Add-Issue "$rel : 待废弃文件不在 99-待废弃 目录"
         }
@@ -139,7 +148,7 @@ if (Test-Path -LiteralPath $expDir) {
 $xDir = Join-Path $vault '20-主人资料库'
 if (Test-Path -LiteralPath $xDir) {
     Get-ChildItem -LiteralPath $xDir -Filter '*.md' -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($vault.Length).TrimStart('\')
+        $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
         $fm = Read-FrontMatter $_.FullName
         if ($null -eq $fm) { Add-Issue "$rel : 缺少 frontmatter"; return }
         $d = $fm.Data
@@ -163,7 +172,7 @@ if (Test-Path -LiteralPath $xDir) {
 $sDir = Join-Path $vault '30-记忆库'
 if (Test-Path -LiteralPath $sDir) {
     Get-ChildItem -LiteralPath $sDir -Filter '*.md' -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($vault.Length).TrimStart('\')
+        $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
         if ($_.Name -notmatch '^S-') { Add-Issue "$rel : 记忆文件名未以 S- 开头" }
         $fm = Read-FrontMatter $_.FullName
         if ($null -eq $fm) { Add-Issue "$rel : 缺少 frontmatter"; return }
@@ -178,9 +187,9 @@ if (Test-Path -LiteralPath $sDir) {
 $saDir = Join-Path $vault '90-判断'
 if (Test-Path -LiteralPath $saDir) {
     Get-ChildItem -LiteralPath $saDir -Filter '*.md' -File | ForEach-Object {
-        $rel = $_.FullName.Substring($vault.Length).TrimStart('\')
+        $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
         if ($_.BaseName -notlike 'SA-*') { Add-Warning "$rel : 文件名不是 SA- 前缀" }
-        $body = Get-Content -LiteralPath $_.FullName -Encoding UTF8 -Raw
+        $body = Read-TextFile -Path $_.FullName
         # SA 页不产生新事实，必须双链指回 EXP/X/S
         if ($body -notmatch '\[\[(EXP-|X-|S-)') {
             Add-Issue "$rel : 无双链指回 EXP/X/S（SA 页不产生新事实）"
@@ -203,8 +212,8 @@ $cutoff = (Get-Date).AddDays(-30)
 Get-ChildItem -LiteralPath $sDir -Filter 'S-*.md' -File -Recurse -ErrorAction SilentlyContinue | Where-Object {
     $_.Name -match '^S-\d{4}-\d{2}-\d{2}(-[0-9]+)?\.md$' -and $_.LastWriteTime -ge $cutoff
 } | ForEach-Object {
-    $rel = $_.FullName.Substring($vault.Length).TrimStart('\')
-    $lines = @(Get-Content -LiteralPath $_.FullName -Encoding UTF8)
+    $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
+    $lines = @((Read-TextFile -Path $_.FullName) -split "`r?`n")
     $inTodo = $false
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($lines[$i] -match '^##\s*(未闭环|明日|待外部校验)') { $inTodo = $true; continue }

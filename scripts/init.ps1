@@ -30,6 +30,32 @@ if ([System.IO.Path]::IsPathRooted($Path)) {
     $target = Join-Path (Get-Location) $Path
 }
 
+# 跨平台路径拼接：不用硬编码反斜杠，逐段 Join-Path
+function New-Dir {
+    param([string[]]$Parts)
+    $p = $target
+    foreach ($part in $Parts) { $p = Join-Path $p $part }
+    New-Item -ItemType Directory -Path $p -Force | Out-Null
+    return $p
+}
+
+# 跨平台文件路径
+function Get-Path {
+    param([string[]]$Parts)
+    $p = $target
+    foreach ($part in $Parts) { $p = Join-Path $p $part }
+    return $p
+}
+
+# 统一写文件为 UTF-8 无 BOM：
+#   PS 5.1 的 -Encoding UTF8 会写 BOM，PS 7 默认 UTF8 无 BOM，两边行为不一致，
+#   而校验器的 frontmatter 解析依赖首行严格等于 '---'，BOM 会导致匹配失败。
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+function Write-VaultFile {
+    param([string]$Path, [string]$Content)
+    [System.IO.File]::WriteAllText($Path, $Content, $Utf8NoBom)
+}
+
 if (Test-Path -LiteralPath $target) {
     if (-not $Force) {
         Write-Host "目标目录已存在：$target" -ForegroundColor Red
@@ -42,17 +68,15 @@ if (Test-Path -LiteralPath $target) {
 }
 
 $dirs = @(
-    '10-经验库\99-待废弃',
-    '20-主人资料库',
-    '30-记忆库\每日',
-    '30-记忆库\复盘',
-    '30-记忆库\里程碑',
-    '90-判断',
-    '.dsh\模板'
+    @('10-经验库','99-待废弃'),
+    @('20-主人资料库'),
+    @('30-记忆库','每日'),
+    @('30-记忆库','复盘'),
+    @('30-记忆库','里程碑'),
+    @('90-判断'),
+    @('.dsh','模板')
 )
-foreach ($d in $dirs) {
-    New-Item -ItemType Directory -Path (Join-Path $target $d) -Force | Out-Null
-}
+foreach ($d in $dirs) { New-Dir -Parts $d | Out-Null }
 
 $today = Get-Date -Format 'yyyy-MM-dd'
 $expId = 'EXP-0001'
@@ -94,7 +118,7 @@ aliases: [$expId]
 | 日期 | 场景 | 星级 | 权重变化 | 结果 |
 |---|---|---|---|---|
 "@
-Set-Content -LiteralPath (Join-Path $target "10-经验库\$expId-示例经验.md") -Value $exp -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('10-经验库', "$expId-示例经验.md")) -Content $exp
 
 # ---- 主人资料 ----
 $x = @"
@@ -119,7 +143,7 @@ X｜这里写你希望 AI 长期记住的协作规则。每条区分【事实】
 ## 关联
 - [[$expId]]
 "@
-Set-Content -LiteralPath (Join-Path $target '20-主人资料库\X-001-协作规则与偏好.md') -Value $x -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('20-主人资料库', 'X-001-协作规则与偏好.md')) -Content $x
 
 # ---- 每日记忆 ----
 $s = @"
@@ -148,7 +172,7 @@ tags: []
 ## 未闭环
 - 暂无。| 有效期至 $((Get-Date).AddDays(7).ToString('yyyy-MM-dd')) | 到期动作：关闭
 "@
-Set-Content -LiteralPath (Join-Path $target "30-记忆库\每日\S-$today.md") -Value $s -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('30-记忆库', '每日', "S-$today.md")) -Content $s
 
 # ---- Standing Answer ----
 $sa = @"
@@ -175,7 +199,7 @@ updated: $today
 |---|---|---|---|
 | $today | 新增 | 首版 | [[X-001]] |
 "@
-Set-Content -LiteralPath (Join-Path $target '90-判断\SA-项目现状.md') -Value $sa -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('90-判断', 'SA-项目现状.md')) -Content $sa
 
 # ---- 索引与碰撞台账 ----
 $index = @"
@@ -195,7 +219,7 @@ $index = @"
 2. 权重变化：同步改「权重」列（\`L\` + 数字），与文件 frontmatter 保持一致。
 3. 状态变化：转「待废弃」的移到末尾「已归档」区。
 "@
-Set-Content -LiteralPath (Join-Path $target '10-经验库\_索引.md') -Value $index -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('10-经验库', '_索引.md')) -Content $index
 
 $collide = @"
 # 碰撞记录
@@ -205,7 +229,7 @@ $collide = @"
 | 日期 | 经验 A | 权重 A | 经验 B | 权重 B | 采用 | 理由 | 执行结果 |
 |---|---|---|---|---|---|---|---|
 "@
-Set-Content -LiteralPath (Join-Path $target '10-经验库\_碰撞记录.md') -Value $collide -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('10-经验库', '_碰撞记录.md')) -Content $collide
 
 # ---- 模板 ----
 $tpl = @"
@@ -243,7 +267,7 @@ aliases: [EXP-XXXX]
 | 日期 | 场景 | 星级 | 权重变化 | 结果 |
 |---|---|---|---|---|
 "@
-Set-Content -LiteralPath (Join-Path $target '.dsh\模板\EXP-模板.md') -Value $tpl -Encoding UTF8
+Write-VaultFile -Path (Get-Path @('.dsh', '模板', 'EXP-模板.md')) -Content $tpl
 
 Write-Host "已创建：$target" -ForegroundColor Green
 

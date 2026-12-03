@@ -12,10 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup PowerShell
-        uses: mcpheros/powershellinstaller@v1
-        with:
-          distribution: '7'
+      # ubuntu-latest runner 自带 PowerShell 7（pwsh），无需额外安装。
+      - name: Check PowerShell version
+        shell: pwsh
+        run: $PSVersionTable.PSVersion.ToString()
 
       - name: Validate example vault
         shell: pwsh
