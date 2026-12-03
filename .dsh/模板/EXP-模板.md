@@ -6,6 +6,8 @@ grain: tactic
 importance: 待评级
 weight: 0
 status: 待评级
+graded_by: 默认          # 默认 = 按 docs/定级定星规则.md 四维打分给的建议级；主人拍板后改成 主人
+graded_at: YYYY-MM-DD    # 定级当天日期；默认定级超过 14 天未确认，校验器会提示复核
 confidence: 单次有效
 uses: 0
 wins: 0

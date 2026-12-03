@@ -92,6 +92,8 @@ grain: tactic
 importance: 待评级
 weight: 0
 status: 待评级
+graded_by: 默认
+graded_at: $today
 confidence: 单次有效
 uses: 0
 wins: 0
@@ -265,6 +267,8 @@ grain: tactic
 importance: 待评级
 weight: 0
 status: 待评级
+graded_by: 默认
+graded_at: YYYY-MM-DD
 confidence: 单次有效
 uses: 0
 wins: 0

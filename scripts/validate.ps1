@@ -10,6 +10,8 @@
       3. 内容：frontmatter 必填字段、枚举合法、计数一致、SA 页必须双链指回
       4. 时效：待办必须带「有效期至」与「到期动作」；经验需定期复核
       5. 质量：段落齐全、候选有来源双链、索引完整、重复条目提示、长期未使用提示
+      6. 账目：索引里的 L{n} / N 次（M 胜 K 负）必须与 frontmatter 对得上（docs/账目一致性.md）
+      7. 定级来源：graded_by ∈ {默认, 主人}；主人定级不得仍挂待评级；默认定级超 14 天提示复核
 
     退出码：0 = 通过（可能有 warning）；1 = 有 error（Strict 下 warning 也算 error）。
 
@@ -25,9 +27,16 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Vault = (Split-Path -Parent $PSScriptRoot),
+    [string]$Vault,
     [switch]$Strict
 )
+
+# 注意：不要写成 param([string]$Vault = (Split-Path -Parent $PSScriptRoot))。
+# PowerShell 5.1 在求值 param 默认值时 $PSScriptRoot 尚未绑定，会得到空字符串，
+# Split-Path 直接抛错——脚本还没开始跑就死了。$PSCommandPath 在两个版本里都已绑定。
+if ([string]::IsNullOrWhiteSpace($Vault)) {
+    $Vault = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+}
 
 $ErrorActionPreference = 'Stop'
 $vault = (Resolve-Path -LiteralPath $Vault).Path
@@ -103,6 +112,11 @@ $ValidGrain     = @('tactic', 'rule', 'principle')
 $ValidConfidence = @('单次有效', '多次复现', '稳定成熟')
 $ValidStatus    = @('待评级', '已验证', 'active', '待废弃', '已归档')
 $ValidAttribution = @('方法有效', '执行偏差', '情境不匹配', '外部因素', '未评级')
+# graded_by：谁定的级。
+#   默认 = 系统按 docs/定级定星规则.md 的四维打分给出的建议级，主人未确认。
+#   主人 = 主人亲自定级，优先级最高，默认值作废。
+# 为什么必须分：不标的话三个月后没人记得这个 A7 是主人拍的还是机器猜的。
+$ValidGradedBy = @('默认', '主人')
 
 # ---------- 1. 目录结构 ----------
 $layers = @{
@@ -131,7 +145,7 @@ if (Test-Path -LiteralPath $expDir) {
         $d = $fm.Data
         $body = Read-TextFile -Path $file.FullName
 
-        foreach ($k in 'id','type','importance','weight','status','grain','confidence','uses','wins','losses','created','updated') {
+        foreach ($k in 'id','type','importance','weight','status','grain','confidence','uses','wins','losses','created','updated','graded_by') {
             if (-not $d.ContainsKey($k) -or [string]::IsNullOrWhiteSpace($d[$k])) { Add-Issue "$rel : 缺少字段 $k" }
         }
         if ($d.ContainsKey('outcome') -and -not [string]::IsNullOrWhiteSpace($d['outcome'])) {
@@ -158,6 +172,29 @@ if (Test-Path -LiteralPath $expDir) {
         if ($d['importance'] -and $d['importance'] -notmatch '^(A([1-9]|10)|待评级)$') {
             Add-Issue "$rel : importance 非法（$($d['importance'])）"
         }
+
+        # ---- 定级来源（graded_by / graded_at）----
+        # 见 docs/定级定星规则.md §五
+        if ($d['graded_by'] -and $d['graded_by'] -notin $ValidGradedBy) {
+            Add-Issue "$rel : graded_by 非法（$($d['graded_by'])），允许 $($ValidGradedBy -join '/')"
+        }
+        # 主人定过级，却还挂在「待评级」——自相矛盾：要么是没定级，要么是没改状态
+        if ($d['graded_by'] -eq '主人' -and $d['importance'] -eq '待评级') {
+            Add-Issue "$rel : graded_by=主人 但 importance 仍是待评级（定级了就必须同时改状态与 weight）"
+        }
+        # 默认定级的条目进入 active 后，超过 14 天没被主人确认 → 提示复核。
+        # 这不是催办，是防止机器给的判断放着不管、久了就取得了和主人亲定一样的权威。
+        if ($d['graded_by'] -eq '默认' -and $d['status'] -eq 'active') {
+            $gradedAt = Get-DateOrNull $d['graded_at']
+            if ($null -ne $gradedAt) {
+                $gradedAge = (Get-Date).Date.Subtract($gradedAt).TotalDays
+                if ($gradedAge -gt 14) {
+                    Add-Warning "$rel : 默认定级已超 14 天（graded_at=$($d['graded_at'])），请主人复核或确认"
+                }
+            } else {
+                Add-Warning "$rel : graded_by=默认 且 status=active，但缺 graded_at（无法判断是否该复核）"
+            }
+        }
         if ($d['status'] -and $d['status'] -notin $ValidStatus) {
             Add-Issue "$rel : status 非法（$($d['status'])），允许 $($ValidStatus -join '/')"
         }
@@ -177,10 +214,11 @@ if (Test-Path -LiteralPath $expDir) {
         if ($d['weight'] -eq '0' -and $d['status'] -notin @('待废弃','待评级')) {
             Add-Issue "$rel : weight=0 但 status 是 $($d['status'])（应为 待废弃 或 待评级）"
         }
-        # 待评级不应预先定级
-        if ($d['status'] -eq '待评级' -and $d['importance'] -ne '待评级') {
-            Add-Issue "$rel : 待评级状态但 importance 已定级"
-        }
+        # 待评级条目可以有「建议级」——但必须说明这个级是谁给的（graded_by）。
+        # 早期版本这里报 ERROR，理由是把「生命周期状态」和「重要度」绑死了：
+        # 待评级 = 还没被使用验证过，importance = 重要度，本来就是两件事。
+        # 绑定它们的代价是新条目永远 L0，索引排序失效——而这正是默认定级要解决的问题。
+        # 现在改为：允许待评级条目带 importance，但 graded_by 必须写清楚。
         # 状态与证据一致性（P1：晋升不依赖 uses，而依赖证据 + 人工确认）
         #   已验证 / active 的条目必须挂来源 S- 双链，否则"已验证"没有依据。
         if ($d['status'] -in @('已验证','active') -and $body -notmatch '\[\[S-') {
@@ -196,7 +234,7 @@ if (Test-Path -LiteralPath $expDir) {
         }
 
         # 日期格式
-        foreach ($df in 'created','updated','last_used','last_validated','valid_until') {
+        foreach ($df in 'created','updated','last_used','last_validated','valid_until','graded_at') {
             if ($d.ContainsKey($df) -and -not [string]::IsNullOrWhiteSpace($d[$df]) -and -not (Test-DateField $d[$df])) {
                 Add-Issue "$rel : $df 日期格式非法（$($d[$df])），应为 YYYY-MM-DD"
             }
@@ -251,10 +289,16 @@ if (Test-Path -LiteralPath $expDir) {
             Add-Warning "$rel : 候选条目滞留待评级超过 30 天，需晋升、降级或关闭"
         }
 
-        if ($d['id']) { $expEntries[$d['id']] = @{ Path = $file.FullName; Rel = $rel; Title = $d['title']; Tags = $d['tags'] } }
+        if ($d['id']) { $expEntries[$d['id']] = @{
+            Path = $file.FullName; Rel = $rel; Title = $d['title']; Tags = $d['tags']
+            Weight = $d['weight']; Status = $d['status']; Uses = $d['uses']
+            Wins = $d['wins']; Losses = $d['losses']; GradedBy = $d['graded_by']; Importance = $d['importance']
+        } }
     }
 
-    # ---- 索引完整性 ----
+    # ---- 索引完整性 + 账目一致性 ----
+    # 账目（见 docs/账目一致性.md）：索引里的 L{n} / N 次（M 胜 K 负）是 frontmatter 的镜像。
+    # 镜像和源打架 = 确定性错误（两个数字必有一个是假的），不是风格问题 → ERROR。
     $indexPath = Join-Path $expDir '_索引.md'
     if (Test-Path -LiteralPath $indexPath) {
         $indexBody = Read-TextFile -Path $indexPath
@@ -267,6 +311,68 @@ if (Test-Path -LiteralPath $expDir) {
         foreach ($id in $indexedIds) {
             if (-not $expEntries.ContainsKey($id)) {
                 Add-Warning "_索引.md : 指向不存在的条目 $id"
+            }
+        }
+
+        # 逐行解析索引表格，与 frontmatter 三处数字比对
+        foreach ($line in ($indexBody -split "`r?`n")) {
+            $t = $line.Trim()
+            if (-not $t.StartsWith('|')) { continue }
+            if ($t -match '^\|[\s\-:\|]+\|$') { continue }        # 表头分隔行
+            if ($t -notmatch 'EXP-(\d{4})') { continue }
+            $rowId = "EXP-$($matches[1])"
+            if (-not $expEntries.ContainsKey($rowId)) { continue } # 上面已报
+
+            $cells = @($t.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+            $e = $expEntries[$rowId]
+
+            # 权重列：L12 或 L12(默认)
+            $wCell = $null; $markedDefault = $false
+            foreach ($c in $cells) {
+                if ($c -match '^L(\d+)(\(默认\))?$') {
+                    $wCell = [int]$matches[1]
+                    $markedDefault = [bool]$matches[2]
+                    break
+                }
+            }
+            if ($null -eq $wCell) {
+                Add-Warning "_索引.md : $rowId 权重列无法解析（应为 L{n} 或 L{n}(默认)）"
+            } else {
+                if ($e.Weight -match '^\d+$' -and $wCell -ne [int]$e.Weight) {
+                    Add-Issue "_索引.md : $rowId 权重不一致——索引 L$wCell，frontmatter weight=$($e.Weight)"
+                }
+                # 只有真给了建议级（importance 不是待评级）才要求标 (默认)。
+                # 刚建的空骨架是 待评级 / L0，(默认) 标在它身上没有意义。
+                if ($e.GradedBy -eq '默认' -and $markedDefault -eq $false -and $e.Importance -ne '待评级') {
+                    Add-Warning "_索引.md : $rowId 为默认定级，但权重列未标 (默认)——不标就分不清这级是机器猜的还是主人定的"
+                }
+                if ($e.GradedBy -eq '主人' -and $markedDefault) {
+                    Add-Issue "_索引.md : $rowId 已由主人定级，但索引仍标 (默认)"
+                }
+            }
+
+            # 使用次数列：N 次 或 N 次（M 胜 K 负）
+            $uCell = $null; $wiCell = $null; $loCell = $null
+            foreach ($c in $cells) {
+                if ($c -match '^(\d+)\s*次(?:（(\d+)\s*胜\s*(\d+)\s*负）)?$') {
+                    $uCell = [int]$matches[1]
+                    if ($matches[2]) { $wiCell = [int]$matches[2] }
+                    if ($matches[3]) { $loCell = [int]$matches[3] }
+                    break
+                }
+            }
+            if ($null -eq $uCell) {
+                Add-Warning "_索引.md : $rowId 使用次数列无法解析（应为 N 次 或 N 次（M 胜 K 负））"
+            } else {
+                if ($e.Uses -match '^\d+$' -and $uCell -ne [int]$e.Uses) {
+                    Add-Issue "_索引.md : $rowId 使用次数不一致——索引 $uCell 次，frontmatter uses=$($e.Uses)"
+                }
+                if ($null -ne $wiCell -and $e.Wins -match '^\d+$' -and $wiCell -ne [int]$e.Wins) {
+                    Add-Issue "_索引.md : $rowId 胜场不一致——索引 $wiCell 胜，frontmatter wins=$($e.Wins)"
+                }
+                if ($null -ne $loCell -and $e.Losses -match '^\d+$' -and $loCell -ne [int]$e.Losses) {
+                    Add-Issue "_索引.md : $rowId 负场不一致——索引 $loCell 负，frontmatter losses=$($e.Losses)"
+                }
             }
         }
     }

@@ -6,6 +6,8 @@ grain: rule
 importance: A7
 weight: 7
 status: active
+graded_by: 主人
+graded_at: 2026-11-18
 confidence: 多次复现
 uses: 1
 wins: 1

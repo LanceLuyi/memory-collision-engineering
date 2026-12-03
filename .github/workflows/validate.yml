@@ -28,6 +28,13 @@ jobs:
         shell: pwsh
         run: ./scripts/validate.ps1 -Vault ./examples/示例库 -Strict
 
+      # 账目回归：主动往临时库注入 6 类"数字对不上"，验证校验器逐条抓住。
+      # validate 只能证明"当前是干净的"，证明不了"脏了会被抓"——
+      # 2026-12-03 那次账目事故就是校验器不报错才漏过去的。
+      - name: Accounting regression tests
+        shell: pwsh
+        run: ./scripts/test-accounting.ps1
+
       - name: Init a fresh vault and validate it
         shell: pwsh
         run: |

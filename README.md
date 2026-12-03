@@ -87,8 +87,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate.ps1
 | 6 | `X-` 正文首个内容行必须以 `X` 开头 | ERROR |
 | 7 | 经验段落：`适用场景`/`做法`/`证据` 必填；`反例与失效条件` **仅 rule/principle 必填**；候选条目双链来源 `S-` 记忆；条目已登记进索引；无标题高相似重复 | WARNING |
 | 8 | 时效复核：超 90 天未复核、`valid_until` 过期、成熟条目超 180 天未使用、候选滞留超 30 天 | WARNING |
+| 9 | **Accounting consistency**: `_索引.md`'s `L{n}` / `N 次（M 胜 K 负）` must match frontmatter `weight` / `uses` / `wins` / `losses` | **ERROR** |
+| 10 | **Grading provenance**: `graded_by` ∈ {默认, 主人}; a 主人-graded entry must not still read 待评级; a 默认 grading older than 14 days gets a review reminder | ERROR / WARNING |
 
-CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与初始化产物的 Strict 校验。
+**Why #9 is an ERROR, not a warning**: the index numbers are a *mirror* of frontmatter. When mirror and source disagree, one of the two numbers is provably false — that is a deterministic error, not a style preference.
+
+> **A real incident.** During one backfill the use-record table and the change log were updated, but frontmatter and the index were missed. EXP-0002 ended up with `uses: 4` in the file and「1 次」in the index. The index is the *first* thing anyone reads at task start — if it says 1, nobody opens the file, and **a useful rule gets silently skipped**.
+>
+> So the fix wasn't just another check: the incident became a regression test. `scripts/test-accounting.ps1` injects six classes of accounting error into a throwaway vault and asserts the validator catches every one. **A validator proves the vault is clean today; it does not prove a dirty vault would be caught.** See [docs/账目一致性.md](docs/账目一致性.md).
+
+CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与初始化产物的 Strict 校验，外加账目回归测试。
 
 ---
 
@@ -97,6 +105,8 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 ### 1. 经验有权重、有归因、会淘汰
 
 每条经验带 `importance`（A1–A10）、`weight`（当前分）、`uses/wins/losses`（使用计分）、`confidence`（单次有效 / 多次复现 / 稳定成熟）。
+
+**Grading has a default.** `importance` is scored on four axes — generality, originality, cost of getting it wrong, trigger frequency (1–3 each, total 3–12 → A1–A10). If the human hasn't graded an entry, the system supplies a suggested grade with `graded_by: 默认`, shown in the index as `L7(默认)`. **The `(默认)` marker is never omitted** — without it, nobody can tell three months later whether that A7 was a human decision or a machine guess. Once the human grades it, `graded_by` becomes `主人` and the marker disappears; the human always wins, no averaging. A default grading older than 14 days triggers a review reminder. See [docs/定级定星规则.md](docs/定级定星规则.md).
 
 - 用完先判**归因**：只有「方法有效」才按星级动权重；执行偏差、情境不匹配、外部因素只记结果，不惩罚经验本身。
 - 正向效果：`weight += 星级`（1–5 星）；负向：`weight -= 星级`，下限 0。

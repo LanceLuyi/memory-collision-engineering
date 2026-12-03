@@ -12,8 +12,17 @@
 
 [CmdletBinding()]
 param(
-    [string]$Root = (Split-Path -Parent $PSScriptRoot)
+    [string]$Root
 )
+
+# WHY NOT $PSScriptRoot in the param default: PowerShell 5.1 evaluates param
+# defaults before $PSScriptRoot is bound, so the default comes out empty and
+# Split-Path throws before this script can report anything. $PSCommandPath is
+# bound by then in both 5.1 and 7. This bug used to make the gate unrunnable
+# on the very shell it exists to protect.
+if ([string]::IsNullOrWhiteSpace($Root)) {
+    $Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+}
 
 $ErrorActionPreference = 'Stop'
 $rootPath = (Resolve-Path -LiteralPath $Root).Path
