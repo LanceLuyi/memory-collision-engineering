@@ -1,7 +1,7 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    一键初始化一个新的 Context Engineering Vault。
+    一键初始化一个新的 Memory Collision Engineering 库。
 
 .DESCRIPTION
     在指定目录生成完整的四层库骨架 + 模板 + 最小可用的示例条目，

@@ -1,6 +1,8 @@
-# Context Engineering Vault · 中文说明
+# Memory Collision Engineering · 记忆碰撞工程 · 中文说明
 
 > 英文版见 [README.md](README.md)。这份中文版讲得更细，尤其是"为什么这么设计"。
+>
+> 名字里的 **collision（碰撞）** 是本项目的核心机制：**当两条经验给出不同做法时，冲突必须当场显形、由权重裁决、并留痕**——而不是让 Agent 私下处理掉。大多数记忆项目只讲"怎么存下来"，不讲"撞了怎么办"。这是差异化的来源。
 
 **一句话**：把 AI 的长期记忆从"聊天记录"变成**可审计的工程资产**。
 
@@ -119,7 +121,7 @@ uses / wins / losses   使用计分
 
 ```bash
 git clone <your-repo-url>
-cd context-engineering-vault
+cd memory-collision-engineering
 
 # 1) 校验内置示例库（应该 PASS）
 pwsh ./scripts/validate.ps1 -Vault ./examples/示例库

@@ -1,7 +1,7 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Context Engineering Vault 校验器 — 结构完整性 / 命名规范 / frontmatter / 链接 / 待办有效期检查。
+    Memory Collision Engineering 校验器 — 结构完整性 / 命名规范 / frontmatter / 链接 / 待办有效期检查。
 
 .DESCRIPTION
     这是本仓库 SOP 的"可执行内核"。它把四条硬约束变成机器可判定的检查：

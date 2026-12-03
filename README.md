@@ -1,10 +1,12 @@
-# Context Engineering Vault
+# Memory Collision Engineering
 
 **把 AI 的记忆从"聊天记录"变成"可审计的工程资产"。**
 
 一个 AI Agent 用久了会积累经验——但经验存在对话里，关掉窗口就没了；存在向量库里，你不知道它到底学到了什么，也没法验证。本项目提供一套**纯本地 Markdown + 可执行校验**的知识库结构：让 AI 的长期记忆变成可版本控制、可校验、可交接、可复现的工程资产。
 
 > 这不是一个"AI 记忆插件"。它是一套**让任何 AI Agent 都能长记性、并且你能验它没长歪**的 SOP。
+>
+> 名字里的 **collision（碰撞）** 指本项目最核心也最容易被忽略的机制：**当两条经验给出不同做法时，冲突必须当场显形、由权重裁决、并留痕**——而不是让 Agent 私下处理掉。
 
 ---
 
@@ -51,7 +53,7 @@ vault/
 
 ```bash
 git clone <your-repo-url>
-cd context-engineering-vault
+cd memory-collision-engineering
 
 # 1) 校验内置示例库（应该 PASS）
 pwsh ./scripts/validate.ps1 -Vault ./examples/示例库
