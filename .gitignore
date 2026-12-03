@@ -1,0 +1,21 @@
+# AI 生成的临时产物
+ci-vault/
+my-vault/
+*-vault/
+
+# Obsidian 本地状态
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.obsidian/plugins/*/data.json
+
+# 系统
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*~
+
+# 编辑器
+.vscode/
+.idea/
