@@ -44,6 +44,11 @@ jobs:
         shell: pwsh
         run: ./scripts/test-accounting.ps1
 
+      # 召回回归：验证粗筛命中/过滤、状态排除与派生权重取值按预期工作。
+      - name: Search regression tests
+        shell: pwsh
+        run: ./scripts/test-search.ps1
+
       - name: Init a fresh vault and validate it
         shell: pwsh
         run: |

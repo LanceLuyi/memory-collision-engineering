@@ -22,6 +22,9 @@
 .PARAMETER Grain
     可选，只返回指定颗粒度：tactic / rule / principle。
 
+.PARAMETER IncludeDeprecated
+    默认不召回「待废弃 / 已归档」条目；显式带上此开关才纳入淘汰与封存条目。
+
 .EXAMPLE
     pwsh ./scripts/semantic-search.ps1 -Vault ./my-vault -Query "不熟的功能先调研再动手" -TopK 5
 #>
@@ -30,7 +33,8 @@ param(
     [string]$Vault,
     [Parameter(Mandatory = $true)][string]$Query,
     [int]$TopK = 5,
-    [string]$Grain = ''
+    [string]$Grain = '',
+    [switch]$IncludeDeprecated
 )
 
 if ([string]::IsNullOrWhiteSpace($Vault)) {
@@ -109,6 +113,8 @@ Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Objec
     if ($null -eq $fm) { return }
     $d = $fm.Data
     if ($Grain -ne '' -and $d['grain'] -ne $Grain) { return }
+    # 默认淘汰/封存条目不进召回；待评级、已验证、active 仍参与候选。
+    if (-not $IncludeDeprecated -and $d['status'] -in @('待废弃', '已归档')) { return }
 
     $triggerText = (Get-SectionText $fm.Lines '适用场景')
     # 粗筛不过的条目不抽正文、不进精排。
