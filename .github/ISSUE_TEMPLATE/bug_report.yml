@@ -1,0 +1,86 @@
+name: 缺陷报告
+description: 校验脚本、记账、索引、检索查重或规范文档出现问题时使用
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请尽量填全环境与复现信息，便于定位。若你不确定是不是缺陷，也可以先提一个讨论。
+
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: 例如 Windows 11 / Ubuntu 22.04 / macOS
+    validations:
+      required: true
+
+  - type: input
+    id: ps-version
+    attributes:
+      label: PowerShell 版本
+      placeholder: 例如 5.1 / 7.4（用 $PSVersionTable.PSVersion 查看）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及部分
+      multiple: true
+      options:
+        - 校验器 validate.ps1
+        - 记账 record-use.ps1
+        - 索引 build-index.ps1
+        - 检索 semantic-search.ps1
+        - 查重 semantic-dupcheck.ps1
+        - 初始化 init.ps1 / 钩子 install-hooks.ps1
+        - 回归测试
+        - 规范 / 文档
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象描述
+      description: 实际发生了什么？报错信息、误报 / 漏报、异常结果都写在这里。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 按设计应该是什么结果？
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 最小可复现路径，包括执行的命令和涉及的条目 / 场景。
+      placeholder: |
+        1. ……
+        2. 执行 pwsh ./scripts/validate.ps1 -Vault ./examples/示例库 -Strict
+        3. ……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错日志 / 校验输出
+      description: 粘贴完整退出码与输出，敏感信息请先脱敏。
+      render: shell
+
+  - type: checkboxes
+    id: self-check
+    attributes:
+      label: 自检
+      options:
+        - label: 我已确认本地 `check-bom.ps1` 与相关校验命令的输出与 CI 一致
+          required: false
