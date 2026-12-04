@@ -1,11 +1,12 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    本地语义召回：按查询词在经验库里找最匹配的 EXP 候选（只读，不改账）。
+    本地关键词召回：按查询词在经验库里找最匹配的 EXP 候选（只读，不改账）。
 
 .DESCRIPTION
-    作为索引扫描之外的第二路召回：默认走零依赖本地相似度（字符 bigram + 词集合 + 精确命中），
-    真向量 embedding 后端为可选预留。脚本只输出候选排序，不写库、不改计数与权重。
+    作为索引扫描之外的第二路召回：默认走零依赖本地字面相似度（标题/标签/正文分段 bigram + 词集合 Jaccard），
+    本质是关键词/字面匹配，不是向量语义理解，对纯近义表述覆盖有限；真向量 embedding 后端为可选预留。
+    脚本只输出候选排序，不写库、不改计数与权重。
 
 .PARAMETER Vault
     库根目录。默认取脚本所在目录的上一级。
@@ -103,5 +104,5 @@ if ($ranked.Count -eq 0) { Write-Host "库内无候选条目。" -ForegroundColo
 $ranked | ForEach-Object {
     Write-Host ("{0,-9} {1,-6} L{2,-4} {3}  相似度 {4}" -f $_.Id, $_.Grain, $_.Weight, $_.Title, $_.Score)
 }
-Write-Host "`n提示：语义召回只给候选排序；是否采用仍按协议 §2.2 做适用性过滤与权重裁决。" -ForegroundColor DarkGray
+Write-Host "`n提示：关键词召回只给候选排序；是否采用仍按协议 §2.2 做适用性过滤与权重裁决。" -ForegroundColor DarkGray
 exit 0

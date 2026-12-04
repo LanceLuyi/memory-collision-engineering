@@ -10,7 +10,7 @@
       3. 内容：frontmatter 必填字段、枚举合法、计数一致、SA 页必须双链指回
       4. 时效：待办必须带「有效期至」与「到期动作」；经验需定期复核
       5. 质量：段落齐全、候选有来源双链、索引完整、重复条目提示、长期未使用提示
-      6. 账目：索引里的 L{n} / N 次（M 胜 K 负）必须与 frontmatter 对得上（docs/账目一致性.md）
+      6. 派生一致性：索引是 build-index 生成的派生物；与条目不符给 WARNING 并提示重建
       7. 定级来源：graded_by ∈ {默认, 主人}；主人定级不得仍挂待评级；默认定级超 14 天提示复核
 
     退出码：0 = 通过（可能有 warning）；1 = 有 error（Strict 下 warning 也算 error）。
@@ -28,7 +28,8 @@
 [CmdletBinding()]
 param(
     [string]$Vault,
-    [switch]$Strict
+    [switch]$Strict,
+    [string[]]$Scope
 )
 
 # 注意：不要写成 param([string]$Vault = (Split-Path -Parent $PSScriptRoot))。
@@ -43,6 +44,8 @@ $vault = (Resolve-Path -LiteralPath $Vault).Path
 
 # 显式 UTF-8 无 BOM 解码，兼容 PS 5.1 与 PS 7：
 #   Get-Content -Encoding UTF8 在 5.1 会把 BOM 当字符，导致首行 `---` 匹配失败。
+. (Join-Path $PSScriptRoot 'lib\Recount.ps1')
+
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 function Read-TextFile {
     param([string]$Path)
@@ -139,6 +142,13 @@ if (Test-Path -LiteralPath $expDir) {
     foreach ($file in $expFiles) {
         $rel = $file.FullName.Substring($vault.Length).TrimStart('\','/')
         if ($file.Name.StartsWith('_')) { continue }   # 台账文件不做条目校验
+        if ($file.FullName -match '[\\/]碰撞记录[\\/]') { continue }   # 碰撞分片台账不做条目校验
+        # -Scope 增量模式：只校验指定的条目文件（相对路径或文件名命中其一即可）。
+        if ($Scope -and $Scope.Count -gt 0) {
+            $inScope = $false
+            foreach ($s in $Scope) { if ($rel -eq $s -or $file.Name -eq $s -or $file.BaseName -like "$s-*") { $inScope = $true; break } }
+            if (-not $inScope) { continue }
+        }
 
         $fm = Read-FrontMatter $file.FullName
         if ($null -eq $fm) { Add-Issue "$rel : 缺少 frontmatter"; continue }
@@ -208,6 +218,15 @@ if (Test-Path -LiteralPath $expDir) {
         }
         if ($d['losses'] -match '^\d+$' -and $d['uses'] -match '^\d+$' -and [int]$d['losses'] -gt [int]$d['uses']) {
             Add-Issue "$rel : losses（$($d['losses'])）大于 uses（$($d['uses'])）"
+        }
+
+        # 事件行重算 vs frontmatter 缓存：属可重算偏差 → WARNING，提示 build-index 回填。
+        $rec = Get-EntryRecount -Body $body -Importance $d['importance']
+        foreach ($pair in @(@('uses', $rec.Uses), @('wins', $rec.Wins), @('losses', $rec.Losses), @('weight', $rec.Weight))) {
+            $k = $pair[0]; $v = $pair[1]
+            if ($d[$k] -match '^\d+$' -and [int]$d[$k] -ne $v) {
+                Add-Warning "$rel : $k 与事件行重算不符（缓存 $($d[$k])，重算 $v），跑 build-index.ps1 回填"
+            }
         }
 
         # 权重与状态一致性：weight=0 只能处于待评级/待废弃
@@ -293,9 +312,10 @@ if (Test-Path -LiteralPath $expDir) {
         } }
     }
 
-    # ---- 索引完整性 + 账目一致性 ----
-    # 账目（见 docs/账目一致性.md）：索引里的 L{n} / N 次（M 胜 K 负）是 frontmatter 的镜像。
-    # 镜像和源打架 = 确定性错误（两个数字必有一个是假的），不是风格问题 → ERROR。
+    # ---- 索引完整性 + 派生一致性 ----
+    # _索引.md 是 build-index.ps1 生成的派生物：条目 frontmatter 是权威源。
+    # 索引与条目不符属"可重算偏差"，给 WARNING 并提示重建，不再判 ERROR；
+    # 条目 frontmatter 内部的计数/枚举矛盾仍由上面的检查项报 ERROR。
     $indexPath = Join-Path $expDir '_索引.md'
     if (Test-Path -LiteralPath $indexPath) {
         $indexBody = Read-TextFile -Path $indexPath
@@ -311,7 +331,7 @@ if (Test-Path -LiteralPath $expDir) {
             }
         }
 
-        # 逐行解析索引表格，与 frontmatter 三处数字比对
+        # 逐行解析索引表格，与条目 frontmatter 缓存比对（派生索引漂移提示）
         foreach ($line in ($indexBody -split "`r?`n")) {
             $t = $line.Trim()
             if (-not $t.StartsWith('|')) { continue }
@@ -336,7 +356,7 @@ if (Test-Path -LiteralPath $expDir) {
                 Add-Warning "_索引.md : $rowId 权重列无法解析（应为 L{n} 或 L{n}(默认)）"
             } else {
                 if ($e.Weight -match '^\d+$' -and $wCell -ne [int]$e.Weight) {
-                    Add-Issue "_索引.md : $rowId 权重不一致——索引 L$wCell，frontmatter weight=$($e.Weight)"
+                    Add-Warning "_索引.md : $rowId 权重与条目不符（索引 L$wCell，frontmatter weight=$($e.Weight)），跑 build-index.ps1 重建"
                 }
                 # 只有真给了建议级（importance 不是待评级）才要求标 (默认)。
                 # 刚建的空骨架是 待评级 / L0，(默认) 标在它身上没有意义。
@@ -344,7 +364,7 @@ if (Test-Path -LiteralPath $expDir) {
                     Add-Warning "_索引.md : $rowId 为默认定级，但权重列未标 (默认)——不标就分不清这级是机器猜的还是主人定的"
                 }
                 if ($e.GradedBy -eq '主人' -and $markedDefault) {
-                    Add-Issue "_索引.md : $rowId 已由主人定级，但索引仍标 (默认)"
+                    Add-Warning "_索引.md : $rowId 已由主人定级，但索引仍标 (默认)，跑 build-index.ps1 重建"
                 }
             }
 
@@ -362,13 +382,13 @@ if (Test-Path -LiteralPath $expDir) {
                 Add-Warning "_索引.md : $rowId 使用次数列无法解析（应为 N 次 或 N 次（M 胜 K 负））"
             } else {
                 if ($e.Uses -match '^\d+$' -and $uCell -ne [int]$e.Uses) {
-                    Add-Issue "_索引.md : $rowId 使用次数不一致——索引 $uCell 次，frontmatter uses=$($e.Uses)"
+                    Add-Warning "_索引.md : $rowId 次数与条目不符（索引 $uCell 次，frontmatter uses=$($e.Uses)），跑 build-index.ps1 重建"
                 }
                 if ($null -ne $wiCell -and $e.Wins -match '^\d+$' -and $wiCell -ne [int]$e.Wins) {
-                    Add-Issue "_索引.md : $rowId 胜场不一致——索引 $wiCell 胜，frontmatter wins=$($e.Wins)"
+                    Add-Warning "_索引.md : $rowId 胜场与条目不符（索引 $wiCell 胜，frontmatter wins=$($e.Wins)），跑 build-index.ps1 重建"
                 }
                 if ($null -ne $loCell -and $e.Losses -match '^\d+$' -and $loCell -ne [int]$e.Losses) {
-                    Add-Issue "_索引.md : $rowId 负场不一致——索引 $loCell 负，frontmatter losses=$($e.Losses)"
+                    Add-Warning "_索引.md : $rowId 负场与条目不符（索引 $loCell 负，frontmatter losses=$($e.Losses)），跑 build-index.ps1 重建"
                 }
             }
         }
@@ -486,6 +506,40 @@ Get-ChildItem -LiteralPath $sDir -Filter 'S-*.md' -File -Recurse -ErrorAction Si
                 Add-Warning "$rel : 待办缺「到期动作」—— $($lines[$i].Trim().Substring(0, [Math]::Min(40, $lines[$i].Trim().Length)))"
             }
         }
+    }
+}
+
+# ---------- 双链断链校验 ----------
+# 收集现存条目的 id 与文件名，核对正文 [[链接]] 的目标是否真实存在。
+# 注意：这里只校验"目标文件在不在"，不校验链接内容对不对——内容可信度不在本校验器职责内。
+$knownIds = [System.Collections.Generic.HashSet[string]]::new()
+$knownNames = [System.Collections.Generic.HashSet[string]]::new()
+Get-ChildItem -LiteralPath $vault -Filter '*.md' -File -Recurse | Where-Object {
+    $_.FullName -notmatch '[\\/]\.git[\\/]' -and $_.FullName -notmatch '[\\/]\.dsh[\\/]模板[\\/]'
+} | ForEach-Object {
+    $fm = Read-FrontMatter $_.FullName
+    if ($null -ne $fm -and $fm.Data['id']) { [void]$knownIds.Add($fm.Data['id']) }
+    [void]$knownNames.Add($_.BaseName)
+}
+
+Get-ChildItem -LiteralPath $vault -Filter '*.md' -File -Recurse | Where-Object {
+    $_.FullName -notmatch '[\\/]\.git[\\/]' -and $_.FullName -notmatch '[\\/]\.dsh[\\/]模板[\\/]'
+} | ForEach-Object {
+    $rel = $_.FullName.Substring($vault.Length).TrimStart('\','/')
+    $body = Read-TextFile -Path $_.FullName
+    foreach ($m in [regex]::Matches($body, '\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]')) {
+        $target = $m.Groups[1].Value.Trim()
+        if ([string]::IsNullOrWhiteSpace($target)) { continue }
+        # 只校验条目型双链；标题锚点、外部链接、占位符模板不在此列
+        if ($target -notmatch '^(EXP-|X-|S-|SA-)') { continue }
+        if ($target -match 'YYYY-MM-DD') { continue }
+        # 形如 [[EXP-]] 的纯前缀骨架是写法示意，不是真实链接
+        $stem = $target -replace '^(EXP-|X-|S-|SA-)',''
+        if ([string]::IsNullOrWhiteSpace($stem)) { continue }
+        if ($knownIds.Contains($target) -or $knownNames.Contains($target)) { continue }
+        $prefixHit = $false
+        foreach ($n in $knownNames) { if ($n -eq $target -or $n -like "$target-*") { $prefixHit = $true; break } }
+        if (-not $prefixHit) { Add-Warning "双链断链：$rel 引用的 [[$target]] 目标文件不存在" }
     }
 }
 

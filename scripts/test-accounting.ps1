@@ -9,9 +9,9 @@
       所以这里主动往一个临时库里注入错误，验证校验器逐条命中，作为账目一致性的回归测试。
 
     测试的 6 类注入（每类都必须被抓住）：
-      1. 索引权重 L9 但 frontmatter weight=8            → ERROR 权重不一致
-      2. 索引「5 次」但 frontmatter uses=2               → ERROR 使用次数不一致
-      3. 索引「3 胜」但 frontmatter wins=1               → ERROR 胜场不一致
+      1. 索引权重 L9 但 frontmatter weight=8            → WARNING 权重与条目不符
+      2. 索引「5 次」但 frontmatter uses=2               → WARNING 次数与条目不符
+      3. 索引「3 胜」但 frontmatter wins=1               → WARNING 胜场与条目不符
       4. graded_by 写成 机器（非法枚举）                  → ERROR graded_by 非法
       5. graded_by: 主人 但 importance: 待评级            → ERROR 自相矛盾
       6. graded_by: 默认 但索引未标 (默认)                → WARNING
@@ -85,22 +85,22 @@ function Test-Case {
     }
 }
 
-# ---- 1. 索引权重与 frontmatter 不一致 ----
-Test-Case -Name '1 索引权重不一致' -Expect '权重不一致' -Mutate {
+# ---- 1. 索引权重与 frontmatter 不一致（派生物偏差，WARNING 提示重建）----
+Test-Case -Name '1 索引权重不符' -Expect '权重与条目不符' -Mutate {
     param($v)
     $p = Join-Path $v '10-经验库/_索引.md'
-    Write-Text $p ((Read-Text $p) -replace '\| L8 \| active', '| L9 | active')
+    Write-Text $p ((Read-Text $p) -replace '\| L\d+(\(默认\))? \| active', '| L9 | active')
 }
 
 # ---- 2. 索引使用次数与 uses 不一致 ----
-Test-Case -Name '2 索引次数不一致' -Expect '使用次数不一致' -Mutate {
+Test-Case -Name '2 索引次数不符' -Expect '次数与条目不符' -Mutate {
     param($v)
     $p = Join-Path $v '10-经验库/_索引.md'
     Write-Text $p ((Read-Text $p) -replace '2 次（1 胜 0 负）', '5 次（1 胜 0 负）')
 }
 
 # ---- 3. 索引胜场与 wins 不一致 ----
-Test-Case -Name '3 索引胜场不一致' -Expect '胜场不一致' -Mutate {
+Test-Case -Name '3 索引胜场不符' -Expect '胜场与条目不符' -Mutate {
     param($v)
     $p = Join-Path $v '10-经验库/_索引.md'
     Write-Text $p ((Read-Text $p) -replace '1 次（1 胜 0 负）', '1 次（3 胜 0 负）')

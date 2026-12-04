@@ -1,7 +1,7 @@
-﻿# Similarity.ps1 - 零依赖本地相似度函数库，供语义召回与语义查重脚本复用。
+﻿# Similarity.ps1 - 零依赖本地字面相似度函数库，供关键词召回与关键词查重脚本复用。
 #
 # 默认后端不依赖任何模型或外部服务：标题 / 标签 / 正文分段算 Jaccard 后加权组合，
-# 可复现、离线运行。真向量 embedding 后端为可选预留（见 README「语义召回层」）。
+# 本质是关键词/字面匹配，不是向量语义理解；可复现、离线运行。真向量 embedding 后端为可选预留。
 
 function Get-NormalizedText {
     param([string]$Text)

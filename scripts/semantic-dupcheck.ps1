@@ -1,11 +1,12 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    本地语义查重：内容级相似度排查，提示可能重复、应合并的经验条目（只读）。
+    本地关键词查重：内容级字面相似度排查，提示可能重复、应合并的经验条目（只读）。
 
 .DESCRIPTION
-    validate.ps1 现有查重只比对标题字符 Jaccard；本脚本补一路正文内容相似度，
-    覆盖"标题不同但做法/场景高度重合"的语义重复。命中后给 WARNING，人工确认是否合并。
+    validate.ps1 现有查重只比对标题字符 Jaccard；本脚本补一路正文字面相似度（标题/标签/正文分段加权），
+    覆盖"标题不同但做法/场景高度重合"的重复条目。它是关键词级匹配，不是向量语义理解；
+    命中后给 WARNING，人工确认是否合并。
 
 .PARAMETER Vault
     库根目录。默认取脚本所在目录的上一级。
@@ -88,7 +89,7 @@ for ($i = 0; $i -lt $entries.Count; $i++) {
     }
 }
 
-Write-Host "语义查重：扫描 $($entries.Count) 条经验，阈值 $Threshold" -ForegroundColor Cyan
+Write-Host "关键词查重：扫描 $($entries.Count) 条经验，阈值 $Threshold" -ForegroundColor Cyan
 if ($warnings.Count -eq 0) {
     Write-Host "PASS：未发现高相似重复条目。" -ForegroundColor Green
     exit 0

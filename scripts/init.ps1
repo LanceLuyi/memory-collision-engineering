@@ -50,10 +50,11 @@ function Get-Path {
 # 统一写文件为 UTF-8 无 BOM：
 #   PS 5.1 的 -Encoding UTF8 会写 BOM，PS 7 默认 UTF8 无 BOM，两边行为不一致，
 #   而校验器的 frontmatter 解析依赖首行严格等于 '---'，BOM 会导致匹配失败。
+. (Join-Path $PSScriptRoot 'lib\Atomic.ps1')
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 function Write-VaultFile {
     param([string]$Path, [string]$Content)
-    [System.IO.File]::WriteAllText($Path, $Content, $Utf8NoBom)
+    Write-AtomicFile -Path $Path -Content $Content -Encoding $Utf8NoBom
 }
 
 if (Test-Path -LiteralPath $target) {
@@ -69,6 +70,7 @@ if (Test-Path -LiteralPath $target) {
 
 $dirs = @(
     @('10-经验库','99-待废弃'),
+    @('10-经验库','碰撞记录'),
     @('20-主人资料库'),
     @('30-记忆库','每日'),
     @('30-记忆库','复盘'),
@@ -139,6 +141,7 @@ aliases: [$expId]
 ## 使用记录
 | 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
 |---|---|---|---|---|---|---|
+<!-- 事件行：{{use 日期 | 星级 | 归因 | 命中方式 | 记录者(可选)}} -->
 
 ## 关联
 - [[X-001]]
@@ -230,6 +233,8 @@ Write-VaultFile -Path (Get-Path @('90-判断', 'SA-项目现状.md')) -Content $
 $index = @"
 # 经验索引
 
+<!-- GENERATED: 本文件由 scripts/build-index.ps1 自动生成，请勿手改；新增或改动条目后重跑该脚本重建。 -->
+
 > 一屏看完全部经验。开局先扫这里，命中才读全文。
 
 ## 一览
@@ -238,24 +243,22 @@ $index = @"
 |---|---|---|---|---|---|---|---|---|
 | $expId | tactic |  |  |  | L0 | 待评级 | 单次有效 | 0 次 |
 
-## 索引维护规则
+## 已归档
 
-1. 新增经验：先建 ``EXP-`` 文件，再在本表加一行。没进本表的，视为未入库。
-2. 权重变化：同步改「权重」列（``L`` + 数字），与文件 frontmatter 保持一致。
-3. 状态变化：转「待废弃」的移到末尾「已归档」区。
-4. 建条目前先按 tags / 触发词 / aliases 查重；相似条目并入旧条目，不重复新建。
+（空）
 "@
 Write-VaultFile -Path (Get-Path @('10-经验库', '_索引.md')) -Content $index
 
 $collide = @"
-# 碰撞记录
+# 碰撞记录 · $today
 
 > 两条经验对同一决策给出不同做法时，在这里留一行，并在回复中当场展示给主人。
+> 按日分片：`碰撞记录/YYYY-MM-DD.md`，与每日记忆同构，追加型改动不易冲突。
 
 | 日期 | 经验 A | 权重 A | 经验 B | 权重 B | 采用 | 理由 | 执行结果 | 复盘结论 |
 |---|---|---|---|---|---|---|---|---|
 "@
-Write-VaultFile -Path (Get-Path @('10-经验库', '_碰撞记录.md')) -Content $collide
+Write-VaultFile -Path (Get-Path @('10-经验库', '碰撞记录', "$today.md")) -Content $collide
 
 # ---- 模板 ----
 $tpl = @"
@@ -314,6 +317,8 @@ aliases: [EXP-XXXX]
 ## 使用记录
 | 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
 |---|---|---|---|---|---|---|
+
+<!-- 事件行（权威计数记录）：{{use 日期 | 星级 | 归因 | 命中方式 | 记录者(可选)}}；计数与权重由事件行累加，build-index 重算回填。 -->
 
 ## 关联
 - [[EXP-0001]]

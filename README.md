@@ -33,7 +33,7 @@ vault/
 ├─ 20-主人资料库/      X-xxx    对使用者的长期认知（区分事实/推断）
 ├─ 30-记忆库/          S-xxxx   每日记忆、周期复盘、里程碑（索引与摘要）
 ├─ 90-判断/            SA-xxx   standing answer：已沉淀的结论页（只双链，不产生新事实）
-├─ scripts/            校验 / 记账 / 语义检索与查重脚本（零依赖）
+├─ scripts/            校验 / 记账 / 索引重建 / 关键词检索与查重 / 提交门禁（零依赖）
 ├─ docs/               接入协议、库规范、定级规则、账目一致性说明
 └─ .dsh/               条目模板（系统文件，不入内容层）
 ```
@@ -66,13 +66,16 @@ pwsh ./scripts/init.ps1 -Path ./my-vault
 # 3) 之后每次改动都跑一遍
 pwsh ./scripts/validate.ps1 -Vault ./my-vault
 
-# 4) Backfill a use: syncs record table / frontmatter / index in one call
+# 4) Backfill a use: appends an event line; counts/weight are recalculated by build-index
 pwsh ./scripts/record-use.ps1 -Vault ./my-vault -Id EXP-0001 -Star 4 -Attribution 方法有效 -Hit 采用
 
-# 5) Local semantic recall: rank candidates by the task question (read-only)
+# 5) Rebuild the derived index from entries (also backfills count/weight cache)
+pwsh ./scripts/build-index.ps1
+
+# 6) Local keyword recall: rank candidates by the task question (read-only, lexical match)
 pwsh ./scripts/semantic-search.ps1 -Vault ./my-vault -Query "how to pick a third-party library" -TopK 5
 
-# 6) Local semantic dup-check: flag entries that overlap in scenario/practice
+# 7) Local keyword dup-check: flag entries that overlap in scenario/practice
 pwsh ./scripts/semantic-dupcheck.ps1 -Vault ./my-vault
 ```
 
@@ -98,7 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate.ps1
 | 6 | `X-` 正文首个内容行必须以 `X` 开头 | ERROR |
 | 7 | 经验段落：`适用场景`/`做法`/`证据` 必填；`反例与失效条件` **仅 rule/principle 必填**；候选条目双链来源 `S-` 记忆；条目已登记进索引；无标题高相似重复 | WARNING |
 | 8 | 时效复核：超 90 天未复核、`valid_until` 过期、成熟条目超 180 天未使用、候选滞留超 30 天 | WARNING |
-| 9 | **Accounting consistency**: `_索引.md`'s `L{n}` / `N 次（M 胜 K 负）` must match frontmatter `weight` / `uses` / `wins` / `losses` | **ERROR** |
+| 9 | **Derived-index drift**: index (`build-index.ps1` output) out of step with entries; event-line recount disagrees with cached counts | WARNING (rebuild with `build-index.ps1`) |
 | 10 | **Grading provenance**: `graded_by` ∈ {默认, 主人}; a 主人-graded entry must not still read 待评级; a 默认 grading older than 14 days gets a review reminder | ERROR / WARNING |
 
 **Why #9 is an ERROR, not a warning**: the index numbers are a *mirror* of frontmatter. When mirror and source disagree, one of the two numbers is provably false — that is a deterministic error, not a style preference.
@@ -140,7 +143,7 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 两条经验对同一决策给出不同做法时，按 `weight` 高者优先执行，并：
 
 1. 在回复中**当场**向使用者展示（双方 id、权重、采用了哪条、为什么）
-2. 追加到 `10-经验库/_碰撞记录.md`
+2. 追加到 `10-经验库/碰撞记录/YYYY-MM-DD.md`（按日分片，与每日记忆同构）
 3. 任务结束后回填执行结果与**复盘结论**：裁决是否正确、哪条被修正
 
 **不事后悄悄处理。** 这是经验库能不能保持可信的关键。
@@ -151,13 +154,13 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 
 ### 5. 去重合并
 
-建条目前先按 `tags`、触发词、`aliases` 查重；相似条目并入旧条目，保留历史使用记录。校验器对标题高相似的条目给 WARNING；`semantic-dupcheck.ps1` 再补一路正文内容级比对，覆盖「标题不同但做法/场景重合」的语义重复。
+建条目前先按 `tags`、触发词、`aliases` 查重；相似条目并入旧条目，保留历史使用记录。校验器对标题高相似的条目给 WARNING；`semantic-dupcheck.ps1` 再补一路正文内容级比对，覆盖「标题不同但做法/场景重合」的字面重复。
 
-### 5.1 本地语义召回与查重（可选增强，零依赖）
+### 5.1 本地关键词召回与查重（可选增强，零依赖）
 
-语义层是**只读增强**，不改账、不参与计分：`semantic-search.ps1` 按任务问题给候选排序，`semantic-dupcheck.ps1` 给疑似重复对告警。
+这一层是**只读增强**，不改账、不参与计分：`semantic-search.ps1` 按任务问题给候选排序，`semantic-dupcheck.ps1` 给疑似重复对告警。
 
-- **默认后端**：不装模型、不联网、隐私不出本机。用标题 / 标签 / 正文分段的本地 Jaccard 相似度加权组合，结果可复现；它擅长字面与标签重合的匹配，对纯近义表述的覆盖有限。
+- **能力边界（先看清）**：它基于标题 / 标签 / 正文分段的本地 Jaccard 字面相似度加权组合，本质是**关键词/字面匹配，不是向量语义理解**；擅长字面与标签重合的匹配，对纯近义表述覆盖有限。脚本名虽含 semantic，但当前不提供向量检索能力。
 - **真向量 embedding**：仅预留接口位，未实现；如后续引入本地小模型，应保持"候选排序权由协议的适用性过滤与权重裁决收回"这一边界，不把向量相似度直接当成经验是否可用的依据。
 
 ### 6. 待办会自己过期
@@ -215,10 +218,10 @@ First pick a tier: **L0** lightweight tasks (single-step lookup, format conversi
 - 无匹配 → 不硬套，不写使用记录
 
 **任务结束后**
-1. Call `record-use.ps1` to backfill (it syncs record table / frontmatter / index; only 方法有效 moves weight)
+1. Call `record-use.ps1` to append an event line; counts and weight are recalculated by `build-index.ps1` (only 方法有效 moves weight)
 2. 写当日 `S-YYYY-MM-DD.md`
 3. 新方法 → 建 `EXP-XXXX-待评级.md`（**不要自己定 A 级**，证据双链来源记忆，先查重）
-4. 跑 `validate.ps1`，PASS 了再 git commit
+4. 跑 `build-index.ps1` 重建索引，再跑 `validate.ps1`；提交前可执行 `scripts/pre-commit.ps1` 门禁，PASS 了再 git commit
 
 完整协议见 [`docs/AGENT_PROTOCOL.md`](docs/AGENT_PROTOCOL.md)，字段与状态机约定见 [`docs/库规范.md`](docs/库规范.md)。
 
@@ -246,7 +249,18 @@ Workflow: read and edit conclusions in Obsidian; the Agent reads/writes files an
 | 纯 Markdown 笔记 | 文件 | ✓ | ✗ | ✓ | 免费但会烂尾 |
 | **本项目** | 纯 Markdown | ✓ | ✓ | ✓ | **零成本、零依赖** |
 
-**核心差异：校验器。** 别的方案让你相信 AI 记对了；这个方案让你**能验证**它记对了。
+**核心差异：校验器。** 别的方案让你相信 AI 记对了；这个方案让你能**审计**它记没记对（结构、账目、溯源可核对）。
+
+---
+
+## 能力边界与运行假设
+
+为避免把"流程可信"误读成"内容可信"，这里把边界讲清楚：
+
+- **校验器是格式与账目守门员，不是内容审计员。** `validate.ps1` 检查目录结构、命名、frontmatter 枚举、事件行重算、双链存在性、时效与派生索引一致性；它**不判断经验内容本身对不对**。一条读起来很顺的幻觉，只要格式合规、账目平，校验器照样放行。经验结论是否成立，仍靠「待外部校验」清单与人工复核兜底。
+- **单机单人假设。** 脚本无文件锁、无实时协同；定位是单人在一台机器上使用。记账脚本带乐观锁，写入前比对文件指纹，期间被并发改动会中止不覆盖。多 Agent 并行写、或多人同时编辑同一库时仍可能出现 Markdown 冲突，本项目不提供并发控制。
+- **检索层是关键词字面匹配。** 见 §5.1：当前基于本地 Jaccard 字面相似度，不是向量语义理解。
+- **阈值是先验设计，未做实证标定。** 90 天衰减、14 天复核提醒、30 天候选滞留、180 天未使用、0.85 标题查重等参数写死在脚本里，属合理先验，尚未有实验数据证明它们让判断更准。
 
 ---
 

@@ -13,6 +13,7 @@ my-vault/
 .DS_Store
 Thumbs.db
 *.tmp
+.tmp-*
 *.bak
 *~
 
