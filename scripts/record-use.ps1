@@ -1,13 +1,13 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    经验使用记账脚本 —— 回填使用记录与 frontmatter 计数权重。
+    经验使用记账脚本 —— 向条目追加一条事件行。
 
 .DESCRIPTION
-    Agent 只需给出命中方式、星级、归因，计数与权重由脚本按 docs/定级定星规则.md §四 计算，
-    并写回条目文件。_索引.md 是派生物，记账后由 build-index.ps1 重建，本脚本不再改索引。
+    Agent 只需给出命中方式、星级、归因；本脚本只追加事件行（权威审计记录）与人读表格行，
+    不回写任何计数/权重缓存。计数与权重由 build-index.ps1 从事件行重算，只写进派生索引。
 
-    脚本只动使用计分，不改动 importance / status / confidence ——
+    脚本不改动 importance / status / confidence / graded_by ——
     定级、晋升、置信度升级仍需人工复核，不属于机械回填范围。
 
 .PARAMETER Vault
@@ -110,19 +110,9 @@ $fm = @{}
 for ($i = 1; $i -lt $fmEnd; $i++) {
     if ($lines[$i] -match '^([A-Za-z0-9_\-]+):\s*(.*)$') { $fm[$matches[1]] = $matches[2].Trim().Trim('"').Trim("'") }
 }
-# 计数与权重由事件行累加、build-index.ps1 重算回填；
-# 本脚本只追加一条事件行（权威审计记录），并更新使用时间，不自算权重。
+# 条目只留事件行这一份权威记录；计数/权重/最近使用等派生值不回写 frontmatter，
+# 由 build-index.ps1 重算并只写进派生索引。本脚本不自算权重，也不改任何定级字段。
 $today = Get-Date -Format 'yyyy-MM-dd'
-
-function Set-FmField {
-    param([string[]]$Lines, [string]$Key, [string]$Value, [int]$End)
-    for ($i = 1; $i -lt $End; $i++) {
-        if ($Lines[$i] -match "^$([regex]::Escape($Key)):\s*") { $Lines[$i] = "$Key`: $Value"; return $Lines }
-    }
-    return $Lines
-}
-$lines = Set-FmField $lines 'last_used'    $today $fmEnd
-$lines = Set-FmField $lines 'updated'      $today $fmEnd
 
 # 事件行：{{use 日期 | 星级 | 归因 | 命中方式 | 记录者(可选)}}
 $byPart = if ($By) { " | $By" } else { '' }
@@ -158,6 +148,6 @@ Write-TextFile -Path $entry.FullName -Content ($lines -join "`r`n")
 # ---- 摘要 ----
 Write-Host "记账完成：$Id" -ForegroundColor Green
 Write-Host "  归因=$Attribution  命中=$Hit  星级=$Star"
-Write-Host "  提示：计数与权重由事件行累加，跑 build-index.ps1 重算回填；importance / status / confidence 未改动。"
+Write-Host "  提示：计数与权重由 build-index.ps1 从事件行重算；importance / status / confidence / graded_by 未改动。"
 Write-Host "  提示：索引由 build-index.ps1 重建；提交前跑 build-index.ps1 -Check。" -ForegroundColor DarkGray
 exit 0

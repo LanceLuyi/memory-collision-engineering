@@ -1,12 +1,14 @@
 ﻿#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    从经验条目的 frontmatter 与正文重建 _索引.md（索引为派生物，勿手改）。
+    从经验条目重建 _索引.md（索引为唯一派生视图，勿手改）。
 
 .DESCRIPTION
-    _索引.md 不再由人工维护：本脚本扫描 10-经验库/ 下全部 EXP 条目，
-    以 frontmatter 为权威源，重新生成索引表。条目正文里的触发 / 做法 / 别用
-    从对应段落抽取首句作为摘要。
+    _索引.md 不由人工维护：本脚本扫描 10-经验库/ 下全部 EXP 条目，定级/状态/
+    颗粒度/置信度取 frontmatter，计数与权重从事件行纯函数重算，生成索引表。
+
+    写者边界：本脚本只读条目文件，唯一写目标是 _索引.md；计数/权重/最近使用
+    等派生值不回写条目 frontmatter，条目只留事件行这一份权威记录。
 
     - 不带 -Check：直接写回 _索引.md（原子替换）。
     - 带 -Check  ：只把生成结果与仓库内现有索引比对，不一致则退出码 1 并提示重建，
@@ -80,14 +82,6 @@ function Escape-Cell {
     return ($Text -replace '\|', '\|')
 }
 
-function Set-FmField {
-    param([string[]]$Lines, [string]$Key, [string]$Value, [int]$End)
-    for ($i = 1; $i -lt $End; $i++) {
-        if ($Lines[$i] -match "^$([regex]::Escape($Key)):\s*") { $Lines[$i] = "$Key`: $Value"; return $Lines }
-    }
-    return $Lines
-}
-
 # 收集条目
 $expDir = Join-Path $vault '10-经验库'
 $rows = New-Object System.Collections.Generic.List[object]
@@ -96,24 +90,14 @@ $archived = New-Object System.Collections.Generic.List[object]
 if (Test-Path -LiteralPath $expDir) {
     Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Object {
         if ($_.Name.StartsWith('_')) { return }
+        if ($_.FullName -match '[\\/]碰撞记录[\\/]') { return }
         $fm = Read-FrontMatter $_.FullName
         if ($null -eq $fm) { return }
         $d = $fm.Data
         $body = Read-TextFile -Path $_.FullName
 
-        # 事件行为权威源：重算计数与权重，并回填 frontmatter 缓存字段。
+        # 事件行为权威源：重算计数与权重（纯函数，不回写条目文件）。
         $rec = Get-EntryRecount -Body $body -Importance $d['importance']
-        $lines = $fm.Lines
-        $lines = Set-FmField $lines 'uses'     $rec.Uses   $fm.EndLine
-        $lines = Set-FmField $lines 'wins'     $rec.Wins   $fm.EndLine
-        $lines = Set-FmField $lines 'losses'   $rec.Losses $fm.EndLine
-        $lines = Set-FmField $lines 'weight'    $rec.Weight $fm.EndLine
-        $today = (Get-Date).ToString('yyyy-MM-dd')
-        $lines = Set-FmField $lines 'updated'   $today      $fm.EndLine
-        if ($null -ne $rec.LastUsed) {
-            $lines = Set-FmField $lines 'last_used' $rec.LastUsed.ToString('yyyy-MM-dd') $fm.EndLine
-        }
-        Write-AtomicFile -Path $_.FullName -Content ($lines -join "`r`n")
 
         $grain   = $d['grain']
         $trigger = Escape-Cell (Get-SectionFirst $body '适用场景')

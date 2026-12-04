@@ -4,17 +4,12 @@ type: 经验
 title: 不熟的功能先查活跃开源项目，对比后借设计不借代码
 grain: rule
 importance: A7
-weight: 11
 status: active
 graded_by: 主人
 graded_at: 2026-11-18
 confidence: 多次复现
-uses: 1
-wins: 1
-losses: 0
 created: 2026-11-18
 updated: 2026-12-04
-last_used: 2026-12-03
 last_validated: 2026-12-03
 valid_until: 2027-03-03
 tags: [技术选型, 调研, 开源]
@@ -57,7 +52,7 @@ aliases: [EXP-0001, 先调研后实现]
 ## 使用记录
 | 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
 |---|---|---|---|---|---|---|
-| 2026-12-03 | 示例库演示 | 采用 | 1 | 方法有效 | +1 | 校验通过 |
+| 2026-12-03 | 示例库演示 | 采用 | 4 | 方法有效 | +4 | 校验通过 |
 {{use 2026-12-03 | ★4 | 方法有效 | 采用 | demo}}
 
 ## 关联

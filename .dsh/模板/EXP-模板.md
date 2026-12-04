@@ -4,17 +4,12 @@ type: 经验
 title: 
 grain: tactic
 importance: 待评级
-weight: 0
 status: 待评级
 graded_by: 默认          # 默认 = 按 docs/定级定星规则.md 四维打分给的建议级；主人拍板后改成 主人
 graded_at: YYYY-MM-DD    # 定级当天日期；默认定级超过 14 天未确认，校验器会提示复核
 confidence: 单次有效
-uses: 0
-wins: 0
-losses: 0
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
-last_used: YYYY-MM-DD
 last_validated: YYYY-MM-DD
 valid_until: YYYY-MM-DD
 tags: []
@@ -53,6 +48,8 @@ aliases: [EXP-XXXX]
 ## 使用记录
 | 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
 |---|---|---|---|---|---|---|
+<!-- 事件行是计数/权重的唯一来源；计数、权重、胜负由 build-index 从事件行重算并写入 _索引.md，本文件不缓存这些派生值。 -->
+<!-- {{use YYYY-MM-DD | ★N | 方法有效/执行偏差/情境不匹配/外部因素/未评级 | 采用/参考/不适用 | 记录者(可选)}} -->
 
 ## 关联
 - [[EXP-0001]]

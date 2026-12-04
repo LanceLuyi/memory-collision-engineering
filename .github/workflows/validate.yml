@@ -24,6 +24,15 @@ jobs:
         shell: pwsh
         run: ./scripts/check-bom.ps1
 
+      # 派生索引一致性：_索引.md 必须与事件行重算生成结果一致，不允许手改漂移。
+      - name: Check derived index (root vault)
+        shell: pwsh
+        run: ./scripts/build-index.ps1 -Check
+
+      - name: Check derived index (example vault)
+        shell: pwsh
+        run: ./scripts/build-index.ps1 -Vault ./examples/示例库 -Check
+
       - name: Validate example vault
         shell: pwsh
         run: ./scripts/validate.ps1 -Vault ./examples/示例库 -Strict

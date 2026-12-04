@@ -92,17 +92,12 @@ type: 经验
 title: 把这里换成你的第一条经验标题
 grain: tactic
 importance: 待评级
-weight: 0
 status: 待评级
 graded_by: 默认
 graded_at: $today
 confidence: 单次有效
-uses: 0
-wins: 0
-losses: 0
 created: $today
 updated: $today
-last_used: $today
 last_validated: $today
 valid_until: $validUntil
 tags: []
@@ -268,17 +263,12 @@ type: 经验
 title: 
 grain: tactic
 importance: 待评级
-weight: 0
 status: 待评级
 graded_by: 默认
 graded_at: YYYY-MM-DD
 confidence: 单次有效
-uses: 0
-wins: 0
-losses: 0
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
-last_used: YYYY-MM-DD
 last_validated: YYYY-MM-DD
 valid_until: YYYY-MM-DD
 tags: []
@@ -318,7 +308,7 @@ aliases: [EXP-XXXX]
 | 日期 | 场景 | 命中方式 | 星级 | 归因 | 权重变化 | 结果 |
 |---|---|---|---|---|---|---|
 
-<!-- 事件行（权威计数记录）：{{use 日期 | 星级 | 归因 | 命中方式 | 记录者(可选)}}；计数与权重由事件行累加，build-index 重算回填。 -->
+<!-- 事件行（权威计数记录）：{{use 日期 | 星级 | 归因 | 命中方式 | 记录者(可选)}}；计数与权重由事件行累加，build-index 重算进派生索引。 -->
 
 ## 关联
 - [[EXP-0001]]

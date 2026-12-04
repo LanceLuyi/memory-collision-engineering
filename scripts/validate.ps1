@@ -155,7 +155,9 @@ if (Test-Path -LiteralPath $expDir) {
         $d = $fm.Data
         $body = Read-TextFile -Path $file.FullName
 
-        foreach ($k in 'id','type','importance','weight','status','grain','confidence','uses','wins','losses','created','updated','graded_by') {
+        # 派生缓存（uses/wins/losses/weight/last_used）不存条目，只存在于派生索引；
+        # 条目必填的是定级、状态、颗粒度、置信度等自身属性。
+        foreach ($k in 'id','type','importance','status','grain','confidence','created','updated','graded_by') {
             if (-not $d.ContainsKey($k) -or [string]::IsNullOrWhiteSpace($d[$k])) { Add-Issue "$rel : 缺少字段 $k" }
         }
         if ($d.ContainsKey('outcome') -and -not [string]::IsNullOrWhiteSpace($d['outcome'])) {
@@ -190,7 +192,7 @@ if (Test-Path -LiteralPath $expDir) {
         }
         # 主人定过级，却还挂在「待评级」——自相矛盾：要么是没定级，要么是没改状态
         if ($d['graded_by'] -eq '主人' -and $d['importance'] -eq '待评级') {
-            Add-Issue "$rel : graded_by=主人 但 importance 仍是待评级（定级了就必须同时改状态与 weight）"
+            Add-Issue "$rel : graded_by=主人 但 importance 仍是待评级（定级了就必须同时改状态与 importance）"
         }
         # 默认定级的条目进入 active 后，超过 14 天没被主人确认 → 提示复核。
         # 这不是催办，是防止机器给的判断放着不管、久了就取得了和主人亲定一样的权威。
@@ -209,29 +211,19 @@ if (Test-Path -LiteralPath $expDir) {
             Add-Issue "$rel : status 非法（$($d['status'])），允许 $($ValidStatus -join '/')"
         }
 
-        # 计数一致性
-        foreach ($n in 'uses','wins','losses','weight') {
-            if ($d[$n] -and $d[$n] -notmatch '^\d+$') { Add-Issue "$rel : $n 非整数（$($d[$n])）" }
-        }
-        if ($d['wins'] -match '^\d+$' -and $d['uses'] -match '^\d+$' -and [int]$d['wins'] -gt [int]$d['uses']) {
-            Add-Issue "$rel : wins（$($d['wins'])）大于 uses（$($d['uses'])）"
-        }
-        if ($d['losses'] -match '^\d+$' -and $d['uses'] -match '^\d+$' -and [int]$d['losses'] -gt [int]$d['uses']) {
-            Add-Issue "$rel : losses（$($d['losses'])）大于 uses（$($d['uses'])）"
-        }
-
-        # 事件行重算 vs frontmatter 缓存：属可重算偏差 → WARNING，提示 build-index 回填。
+        # 事件行重算（纯函数）：计数/权重从事件行累加，条目 frontmatter 不留缓存。
         $rec = Get-EntryRecount -Body $body -Importance $d['importance']
-        foreach ($pair in @(@('uses', $rec.Uses), @('wins', $rec.Wins), @('losses', $rec.Losses), @('weight', $rec.Weight))) {
-            $k = $pair[0]; $v = $pair[1]
-            if ($d[$k] -match '^\d+$' -and [int]$d[$k] -ne $v) {
-                Add-Warning "$rel : $k 与事件行重算不符（缓存 $($d[$k])，重算 $v），跑 build-index.ps1 回填"
-            }
-        }
 
-        # 权重与状态一致性：weight=0 只能处于待评级/待废弃
-        if ($d['weight'] -eq '0' -and $d['status'] -notin @('待废弃','待评级')) {
-            Add-Issue "$rel : weight=0 但 status 是 $($d['status'])（应为 待废弃 或 待评级）"
+        # 事件行解析失败是确定性错误 → ERROR（不再静默跳过）。
+        foreach ($err in $rec.Errors) { Add-Issue "$rel : $err" }
+
+        # 重算值内部一致性防御：胜负场不得超过使用次数。
+        if ($rec.Wins -gt $rec.Uses)  { Add-Issue "$rel : wins（$($rec.Wins)）大于 uses（$($rec.Uses)）" }
+        if ($rec.Losses -gt $rec.Uses) { Add-Issue "$rel : losses（$($rec.Losses)）大于 uses（$($rec.Uses)）" }
+
+        # 权重与状态一致性：weight=0 只能处于待评级/待废弃（权重取重算值）。
+        if ($rec.Weight -eq 0 -and $d['status'] -notin @('待废弃','待评级')) {
+            Add-Issue "$rel : 重算 weight=0 但 status 是 $($d['status'])（应为 待废弃 或 待评级）"
         }
         # 待评级条目可以有「建议级」，但必须说明这个级是谁给的（graded_by）。
         # 生命周期状态与重要度是两件事：允许待评级条目带 importance，定级来源由 graded_by 标明。
@@ -241,16 +233,16 @@ if (Test-Path -LiteralPath $expDir) {
             Add-Issue "$rel : status=$($d['status']) 但证据段未双链来源 S- 记忆（晋升需证据支撑）"
         }
         # 已验证 / active 的权重必须为正（weight=0 只属于 待评级 / 待废弃）
-        if ($d['status'] -in @('已验证','active') -and $d['weight'] -eq '0') {
-            Add-Issue "$rel : status=$($d['status']) 但 weight=0（晋升后权重必须为正）"
+        if ($d['status'] -in @('已验证','active') -and $rec.Weight -eq 0) {
+            Add-Issue "$rel : status=$($d['status']) 但重算 weight=0（晋升后权重必须为正）"
         }
         # 已验证 的条目不应长期无复核记录
         if ($d['status'] -eq '已验证' -and -not $d.ContainsKey('last_validated')) {
             Add-Warning "$rel : status=已验证 但缺 last_validated（晋升需人工复核记录）"
         }
 
-        # 日期格式
-        foreach ($df in 'created','updated','last_used','last_validated','valid_until','graded_at') {
+        # 日期格式（last_used 是派生值，不存条目；此处不校验）
+        foreach ($df in 'created','updated','last_validated','valid_until','graded_at') {
             if ($d.ContainsKey($df) -and -not [string]::IsNullOrWhiteSpace($d[$df]) -and -not (Test-DateField $d[$df])) {
                 Add-Issue "$rel : $df 日期格式非法（$($d[$df])），应为 YYYY-MM-DD"
             }
@@ -296,9 +288,8 @@ if (Test-Path -LiteralPath $expDir) {
         if ($null -ne $lastValidated -and $today.Subtract($lastValidated).TotalDays -gt 90) {
             Add-Warning "$rel : 超过 90 天未复核（last_validated=$($d['last_validated'])）"
         }
-        $lastUsed = Get-DateOrNull $d['last_used']
-        if ($null -ne $lastUsed -and $d['status'] -in @('active','已验证') -and $today.Subtract($lastUsed).TotalDays -gt 180) {
-            Add-Warning "$rel : 成熟条目超过 180 天未使用（last_used=$($d['last_used'])），考虑降级或归档"
+        if ($null -ne $rec.LastUsed -and $d['status'] -in @('active','已验证') -and $today.Subtract($rec.LastUsed).TotalDays -gt 180) {
+            Add-Warning "$rel : 成熟条目超过 180 天未使用（last_used=$($rec.LastUsed.ToString('yyyy-MM-dd'))），考虑降级或归档"
         }
         $created = Get-DateOrNull $d['created']
         if ($null -ne $created -and $d['status'] -eq '待评级' -and $today.Subtract($created).TotalDays -gt 30) {
@@ -307,15 +298,15 @@ if (Test-Path -LiteralPath $expDir) {
 
         if ($d['id']) { $expEntries[$d['id']] = @{
             Path = $file.FullName; Rel = $rel; Title = $d['title']; Tags = $d['tags']
-            Weight = $d['weight']; Status = $d['status']; Uses = $d['uses']
-            Wins = $d['wins']; Losses = $d['losses']; GradedBy = $d['graded_by']; Importance = $d['importance']
+            Weight = $rec.Weight; Status = $d['status']; Uses = $rec.Uses
+            Wins = $rec.Wins; Losses = $rec.Losses; GradedBy = $d['graded_by']; Importance = $d['importance']
         } }
     }
 
     # ---- 索引完整性 + 派生一致性 ----
-    # _索引.md 是 build-index.ps1 生成的派生物：条目 frontmatter 是权威源。
-    # 索引与条目不符属"可重算偏差"，给 WARNING 并提示重建，不再判 ERROR；
-    # 条目 frontmatter 内部的计数/枚举矛盾仍由上面的检查项报 ERROR。
+    # _索引.md 是 build-index.ps1 生成的派生物：事件行是权威源。
+    # 索引与事件行重算值不符属"可重算偏差"，给 WARNING 并提示重建，不判 ERROR；
+    # 事件行解析错误、枚举矛盾、胜负场超过使用次数等仍由上面的检查项报 ERROR。
     $indexPath = Join-Path $expDir '_索引.md'
     if (Test-Path -LiteralPath $indexPath) {
         $indexBody = Read-TextFile -Path $indexPath
@@ -331,7 +322,7 @@ if (Test-Path -LiteralPath $expDir) {
             }
         }
 
-        # 逐行解析索引表格，与条目 frontmatter 缓存比对（派生索引漂移提示）
+        # 逐行解析索引表格，与事件行重算值比对（派生索引漂移提示）
         foreach ($line in ($indexBody -split "`r?`n")) {
             $t = $line.Trim()
             if (-not $t.StartsWith('|')) { continue }
@@ -355,8 +346,8 @@ if (Test-Path -LiteralPath $expDir) {
             if ($null -eq $wCell) {
                 Add-Warning "_索引.md : $rowId 权重列无法解析（应为 L{n} 或 L{n}(默认)）"
             } else {
-                if ($e.Weight -match '^\d+$' -and $wCell -ne [int]$e.Weight) {
-                    Add-Warning "_索引.md : $rowId 权重与条目不符（索引 L$wCell，frontmatter weight=$($e.Weight)），跑 build-index.ps1 重建"
+                if ($wCell -ne [int]$e.Weight) {
+                    Add-Warning "_索引.md : $rowId 权重与重算不符（索引 L$wCell，重算 L$($e.Weight)），跑 build-index.ps1 重建"
                 }
                 # 只有真给了建议级（importance 不是待评级）才要求标 (默认)。
                 # 刚建的空骨架是 待评级 / L0，(默认) 标在它身上没有意义。
@@ -381,14 +372,14 @@ if (Test-Path -LiteralPath $expDir) {
             if ($null -eq $uCell) {
                 Add-Warning "_索引.md : $rowId 使用次数列无法解析（应为 N 次 或 N 次（M 胜 K 负））"
             } else {
-                if ($e.Uses -match '^\d+$' -and $uCell -ne [int]$e.Uses) {
-                    Add-Warning "_索引.md : $rowId 次数与条目不符（索引 $uCell 次，frontmatter uses=$($e.Uses)），跑 build-index.ps1 重建"
+                if ($uCell -ne [int]$e.Uses) {
+                    Add-Warning "_索引.md : $rowId 次数与重算不符（索引 $uCell 次，重算 $($e.Uses) 次），跑 build-index.ps1 重建"
                 }
-                if ($null -ne $wiCell -and $e.Wins -match '^\d+$' -and $wiCell -ne [int]$e.Wins) {
-                    Add-Warning "_索引.md : $rowId 胜场与条目不符（索引 $wiCell 胜，frontmatter wins=$($e.Wins)），跑 build-index.ps1 重建"
+                if ($null -ne $wiCell -and $wiCell -ne [int]$e.Wins) {
+                    Add-Warning "_索引.md : $rowId 胜场与重算不符（索引 $wiCell 胜，重算 $($e.Wins) 胜），跑 build-index.ps1 重建"
                 }
-                if ($null -ne $loCell -and $e.Losses -match '^\d+$' -and $loCell -ne [int]$e.Losses) {
-                    Add-Warning "_索引.md : $rowId 负场与条目不符（索引 $loCell 负，frontmatter losses=$($e.Losses)），跑 build-index.ps1 重建"
+                if ($null -ne $loCell -and $loCell -ne [int]$e.Losses) {
+                    Add-Warning "_索引.md : $rowId 负场与重算不符（索引 $loCell 负，重算 $($e.Losses) 负），跑 build-index.ps1 重建"
                 }
             }
         }

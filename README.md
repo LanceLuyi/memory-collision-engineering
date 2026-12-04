@@ -69,7 +69,7 @@ pwsh ./scripts/validate.ps1 -Vault ./my-vault
 # 4) Backfill a use: appends an event line; counts/weight are recalculated by build-index
 pwsh ./scripts/record-use.ps1 -Vault ./my-vault -Id EXP-0001 -Star 4 -Attribution 方法有效 -Hit 采用
 
-# 5) Rebuild the derived index from entries (also backfills count/weight cache)
+# 5) Rebuild the derived index from event lines (entries keep no count/weight cache)
 pwsh ./scripts/build-index.ps1
 
 # 6) Local keyword recall: rank candidates by the task question (read-only, lexical match)
@@ -95,16 +95,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate.ps1
 |---|---|---|
 | 1 | 四层目录存在；文件不得落在未归类目录 | ERROR |
 | 2 | 命名规范：`EXP-四位` / `X-三位` / `S-YYYY-MM-DD` / `SA-主题`；id 与文件名一致 | ERROR |
-| 3 | frontmatter 必填字段、枚举合法（`grain` / `confidence` / `status`）、计数一致（`wins/losses ≤ uses`）、`weight=0` 必须处于待评级/待废弃 | ERROR |
+| 3 | frontmatter 必填字段、枚举合法（`grain` / `confidence` / `status`）；事件行重算的 `wins/losses ≤ uses`；`weight=0` 必须处于待评级/待废弃 | ERROR |
 | 4 | `SA-` 页必须双链指回 `EXP-`/`X-`/`S-`（SA 页不得凭空产生新事实） | ERROR |
 | 5 | 待办必须带「有效期至」+「到期动作」 | WARNING |
 | 6 | `X-` 正文首个内容行必须以 `X` 开头 | ERROR |
 | 7 | 经验段落：`适用场景`/`做法`/`证据` 必填；`反例与失效条件` **仅 rule/principle 必填**；候选条目双链来源 `S-` 记忆；条目已登记进索引；无标题高相似重复 | WARNING |
 | 8 | 时效复核：超 90 天未复核、`valid_until` 过期、成熟条目超 180 天未使用、候选滞留超 30 天 | WARNING |
-| 9 | **Derived-index drift**: index (`build-index.ps1` output) out of step with entries; event-line recount disagrees with cached counts | WARNING (rebuild with `build-index.ps1`) |
+| 9 | **Derived-index drift**: index (`build-index.ps1` output) disagrees with the event-line recount | WARNING (rebuild with `build-index.ps1`) |
 | 10 | **Grading provenance**: `graded_by` ∈ {默认, 主人}; a 主人-graded entry must not still read 待评级; a 默认 grading older than 14 days gets a review reminder | ERROR / WARNING |
 
-**Why #9 is an ERROR, not a warning**: the index numbers are a *mirror* of frontmatter. When mirror and source disagree, one of the two numbers is provably false — that is a deterministic error, not a style preference.
+**校验与门禁的分工**：`validate.ps1` 是体检器——结构、枚举、事件行解析错误、自相矛盾报 **ERROR**，索引与重算不符这类可重建漂移报 **WARNING**，WARNING 不阻断。`scripts/pre-commit.ps1` 是阻断层：编码门禁 → `build-index.ps1 -Check`（索引必须与重算一致）→ validate（仅 ERROR 阻断）；钩子由 `scripts/install-hooks.ps1` 安装。
 
 > **Regression test.** A validator proves the vault is clean today, but it does not prove a dirty vault would be caught. `scripts/test-accounting.ps1` injects six classes of accounting error into a throwaway vault and asserts the validator catches every one. See [docs/账目一致性.md](docs/账目一致性.md).
 
@@ -116,14 +116,14 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 
 ### 1. 经验有权重、有归因、会淘汰
 
-每条经验带 `importance`（A1–A10）、`weight`（当前分）、`uses/wins/losses`（使用计分）、`confidence`（单次有效 / 多次复现 / 稳定成熟）。
+每条经验带 `importance`（A1–A10）、`confidence`（单次有效 / 多次复现 / 稳定成熟）；`weight`（当前分）、`uses/wins/losses`（使用计分）由事件行重算，只进派生索引，不缓存进条目 frontmatter。
 
 **Grading has a default.** `importance` is scored on four axes — generality, originality, cost of getting it wrong, trigger frequency (1–3 each, total 3–12 → A1–A10). If the human hasn't graded an entry, the system supplies a suggested grade with `graded_by: 默认`, shown in the index as `L7(默认)`. **The `(默认)` marker is never omitted** — without it, nobody can tell three months later whether that A7 was a human decision or a machine guess. Once the human grades it, `graded_by` becomes `主人` and the marker disappears; the human always wins, no averaging. A default grading older than 14 days triggers a review reminder. See [docs/定级定星规则.md](docs/定级定星规则.md).
 
 - 用完先判**归因**：只有「方法有效」才按星级动权重；执行偏差、情境不匹配、外部因素只记结果，不惩罚经验本身。
-- 正向效果：`weight += 星级`（1–5 星）；负向：`weight -= 星级`，下限 0。
+- 正向效果：「方法有效」且星级 ≥3 才 `weight += 星级`；≤2 星为弱有效，不加权、不计负场。当前归因枚举无负向桶，`losses` 恒为 0（字段保留供未来扩展）。
 - 胜率 = `wins / uses`；样本少给低置信度，不凭一次成功打高分。
-- **权重刻意不设上限**：只用于条目间相对排序，保留长期积累感，不做绝对值封顶；陈旧高分由时间衰减抑制。记账时若距上次使用超 90 天，存量权重先 `×0.9`（向下取整，下限 0）再累加本次星级；衰减只动权重，不计胜负。校验器另保留 90 天未复核、180 天未使用的时效提醒。
+- **权重刻意不设上限**：只用于条目间相对排序，保留长期积累感，不做绝对值封顶；陈旧高分由时间衰减抑制。衰减按事件日期逐段重放：相邻两次事件间隔超 90 天，每满 90 天存量 `×0.9`（向下取整，下限 0），段间叠加；最后一次事件之后不再衰减，重算不引用当前日期，同一批事件结果恒定。衰减只动权重，不计胜负。校验器另保留 90 天未复核、180 天未使用的时效提醒。
 - `weight = 0` → 进入 `待废弃`，移入 `99-待废弃/`，**由人决定删还是留**。
 
 **关键点：规则只增不减的库会变成垃圾场。** 半年后你的规则数量没变少、但每条都变准了，说明这套机制成了；规则数量翻了三倍，说明你只是在收集，没在学。
@@ -218,10 +218,10 @@ First pick a tier: **L0** lightweight tasks (single-step lookup, format conversi
 - 无匹配 → 不硬套，不写使用记录
 
 **任务结束后**
-1. Call `record-use.ps1` to append an event line; counts and weight are recalculated by `build-index.ps1` (only 方法有效 moves weight)
+1. Call `record-use.ps1` to append an event line; counts and weight are recalculated by `build-index.ps1` into the derived index only (only 方法有效 with star ≥3 moves weight; entries keep no cache)
 2. 写当日 `S-YYYY-MM-DD.md`
 3. 新方法 → 建 `EXP-XXXX-待评级.md`（**不要自己定 A 级**，证据双链来源记忆，先查重）
-4. 跑 `build-index.ps1` 重建索引，再跑 `validate.ps1`；提交前可执行 `scripts/pre-commit.ps1` 门禁，PASS 了再 git commit
+4. 跑 `build-index.ps1` 重建索引，再跑 `validate.ps1`；装上钩子后 commit 自动过 `scripts/pre-commit.ps1` 门禁（仅 ERROR 阻断），PASS 了再 git commit
 
 完整协议见 [`docs/AGENT_PROTOCOL.md`](docs/AGENT_PROTOCOL.md)，字段与状态机约定见 [`docs/库规范.md`](docs/库规范.md)。
 
