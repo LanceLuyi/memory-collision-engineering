@@ -214,11 +214,8 @@ if (Test-Path -LiteralPath $expDir) {
         if ($d['weight'] -eq '0' -and $d['status'] -notin @('待废弃','待评级')) {
             Add-Issue "$rel : weight=0 但 status 是 $($d['status'])（应为 待废弃 或 待评级）"
         }
-        # 待评级条目可以有「建议级」——但必须说明这个级是谁给的（graded_by）。
-        # 早期版本这里报 ERROR，理由是把「生命周期状态」和「重要度」绑死了：
-        # 待评级 = 还没被使用验证过，importance = 重要度，本来就是两件事。
-        # 绑定它们的代价是新条目永远 L0，索引排序失效——而这正是默认定级要解决的问题。
-        # 现在改为：允许待评级条目带 importance，但 graded_by 必须写清楚。
+        # 待评级条目可以有「建议级」，但必须说明这个级是谁给的（graded_by）。
+        # 生命周期状态与重要度是两件事：允许待评级条目带 importance，定级来源由 graded_by 标明。
         # 状态与证据一致性（P1：晋升不依赖 uses，而依赖证据 + 人工确认）
         #   已验证 / active 的条目必须挂来源 S- 双链，否则"已验证"没有依据。
         if ($d['status'] -in @('已验证','active') -and $body -notmatch '\[\[S-') {

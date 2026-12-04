@@ -33,7 +33,9 @@ vault/
 ├─ 20-主人资料库/      X-xxx    对使用者的长期认知（区分事实/推断）
 ├─ 30-记忆库/          S-xxxx   每日记忆、周期复盘、里程碑（索引与摘要）
 ├─ 90-判断/            SA-xxx   standing answer：已沉淀的结论页（只双链，不产生新事实）
-└─ .dsh/               说明文档、模板、校验脚本（系统文件，不入内容层）
+├─ scripts/            校验 / 记账 / 语义检索与查重脚本（零依赖）
+├─ docs/               接入协议、库规范、定级规则、账目一致性说明
+└─ .dsh/               条目模板（系统文件，不入内容层）
 ```
 
 **为什么是四层不是三层？**
@@ -63,6 +65,15 @@ pwsh ./scripts/init.ps1 -Path ./my-vault
 
 # 3) 之后每次改动都跑一遍
 pwsh ./scripts/validate.ps1 -Vault ./my-vault
+
+# 4) Backfill a use: syncs record table / frontmatter / index in one call
+pwsh ./scripts/record-use.ps1 -Vault ./my-vault -Id EXP-0001 -Star 4 -Attribution 方法有效 -Hit 采用
+
+# 5) Local semantic recall: rank candidates by the task question (read-only)
+pwsh ./scripts/semantic-search.ps1 -Vault ./my-vault -Query "how to pick a third-party library" -TopK 5
+
+# 6) Local semantic dup-check: flag entries that overlap in scenario/practice
+pwsh ./scripts/semantic-dupcheck.ps1 -Vault ./my-vault
 ```
 
 Windows PowerShell 5.1 用户若被执行策略拦住：
@@ -92,9 +103,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate.ps1
 
 **Why #9 is an ERROR, not a warning**: the index numbers are a *mirror* of frontmatter. When mirror and source disagree, one of the two numbers is provably false — that is a deterministic error, not a style preference.
 
-> **A real incident.** During one backfill the use-record table and the change log were updated, but frontmatter and the index were missed. EXP-0002 ended up with `uses: 4` in the file and「1 次」in the index. The index is the *first* thing anyone reads at task start — if it says 1, nobody opens the file, and **a useful rule gets silently skipped**.
->
-> So the fix wasn't just another check: the incident became a regression test. `scripts/test-accounting.ps1` injects six classes of accounting error into a throwaway vault and asserts the validator catches every one. **A validator proves the vault is clean today; it does not prove a dirty vault would be caught.** See [docs/账目一致性.md](docs/账目一致性.md).
+> **Regression test.** A validator proves the vault is clean today, but it does not prove a dirty vault would be caught. `scripts/test-accounting.ps1` injects six classes of accounting error into a throwaway vault and asserts the validator catches every one. See [docs/账目一致性.md](docs/账目一致性.md).
 
 CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与初始化产物的 Strict 校验，外加账目回归测试。
 
@@ -110,7 +119,8 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 
 - 用完先判**归因**：只有「方法有效」才按星级动权重；执行偏差、情境不匹配、外部因素只记结果，不惩罚经验本身。
 - 正向效果：`weight += 星级`（1–5 星）；负向：`weight -= 星级`，下限 0。
-- 胜率 = `wins / uses`；样本少给低置信度，不凭一次成功打高分；近期表现加权，老经验随时间自然降权。
+- 胜率 = `wins / uses`；样本少给低置信度，不凭一次成功打高分。
+- **权重刻意不设上限**：只用于条目间相对排序，保留长期积累感，不做绝对值封顶；陈旧高分由时间衰减抑制。记账时若距上次使用超 90 天，存量权重先 `×0.9`（向下取整，下限 0）再累加本次星级；衰减只动权重，不计胜负。校验器另保留 90 天未复核、180 天未使用的时效提醒。
 - `weight = 0` → 进入 `待废弃`，移入 `99-待废弃/`，**由人决定删还是留**。
 
 **关键点：规则只增不减的库会变成垃圾场。** 半年后你的规则数量没变少、但每条都变准了，说明这套机制成了；规则数量翻了三倍，说明你只是在收集，没在学。
@@ -141,7 +151,14 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 
 ### 5. 去重合并
 
-建条目前先按 `tags`、触发词、`aliases` 查重；相似条目并入旧条目，保留历史使用记录。校验器对标题高相似的条目给 WARNING。
+建条目前先按 `tags`、触发词、`aliases` 查重；相似条目并入旧条目，保留历史使用记录。校验器对标题高相似的条目给 WARNING；`semantic-dupcheck.ps1` 再补一路正文内容级比对，覆盖「标题不同但做法/场景重合」的语义重复。
+
+### 5.1 本地语义召回与查重（可选增强，零依赖）
+
+语义层是**只读增强**，不改账、不参与计分：`semantic-search.ps1` 按任务问题给候选排序，`semantic-dupcheck.ps1` 给疑似重复对告警。
+
+- **默认后端**：不装模型、不联网、隐私不出本机。用标题 / 标签 / 正文分段的本地 Jaccard 相似度加权组合，结果可复现；它擅长字面与标签重合的匹配，对纯近义表述的覆盖有限。
+- **真向量 embedding**：仅预留接口位，未实现；如后续引入本地小模型，应保持"候选排序权由协议的适用性过滤与权重裁决收回"这一边界，不把向量相似度直接当成经验是否可用的依据。
 
 ### 6. 待办会自己过期
 
@@ -182,7 +199,7 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 
 ## 给 AI Agent 的接入协议
 
-把 `.dsh/` 里的协议粘进你的 Agent 规则文件（Claude Code / DSH / Cursor 等），核心是：
+把 [`docs/AGENT_PROTOCOL.md`](docs/AGENT_PROTOCOL.md) 里的规则粘进你的 Agent 规则文件（Claude Code / DSH / Cursor 等），核心是：
 
 **任务开始前**
 1. 读 `20-主人资料库/X-001`、`X-002`
@@ -190,19 +207,33 @@ CI（`.github/workflows/validate.yml`）在每次 push / PR 上跑示例库与�
 3. 读最近 3 天 `30-记忆库/每日/S-*.md`
 4. 在回复开头告知命中了哪条经验
 
+First pick a tier: **L0** lightweight tasks (single-step lookup, format conversion, small fix) only scan the index and log a hit — no scoring, no daily memory, no candidate entry. **L1** heavyweight tasks (multi-step, cross-file, trade-off) go through the full hook flow:
+
 **任务进行中**
-- 命中 EXP → 按其"做法"执行，记 `uses+1` 与命中方式
 - 冲突 → 当场弹出碰撞提示
 - 不适用 → 记"不适用+原因"，不改权重
 - 无匹配 → 不硬套，不写使用记录
 
 **任务结束后**
-1. 问效果星级（1–5），先判归因，只有「方法有效」才回填 `weight/wins/losses`
+1. Call `record-use.ps1` to backfill (it syncs record table / frontmatter / index; only 方法有效 moves weight)
 2. 写当日 `S-YYYY-MM-DD.md`
 3. 新方法 → 建 `EXP-XXXX-待评级.md`（**不要自己定 A 级**，证据双链来源记忆，先查重）
 4. 跑 `validate.ps1`，PASS 了再 git commit
 
 完整协议见 [`docs/AGENT_PROTOCOL.md`](docs/AGENT_PROTOCOL.md)，字段与状态机约定见 [`docs/库规范.md`](docs/库规范.md)。
+
+---
+
+## Use it together with Obsidian
+
+The vault is a plain Markdown folder and can be opened directly as an Obsidian library. The two tools cover different sides:
+
+- **Obsidian**: browse entries and memories, inspect the backlink graph and tag panels; do weekly reviews and human grading inside Obsidian.
+- **This project**: the four-layer structure, use scoring, collision log, state machine, and validator keep the books consistent, conflicts visible, and entries disposable.
+- The `[[EXP-0001]]` / `[[S-YYYY-MM-DD]]` links match Obsidian's native link syntax, so entry links show up directly in the graph view.
+- `.obsidian/` local state is gitignored; sync happens through Markdown files only.
+
+Workflow: read and edit conclusions in Obsidian; the Agent reads/writes files and runs `record-use.ps1` / `validate.ps1` per the protocol. Both sides operate on the same Markdown files — no extra sync layer.
 
 ---
 
