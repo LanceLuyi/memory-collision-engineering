@@ -4,8 +4,10 @@
     本地关键词召回：按查询词在经验库里找最匹配的 EXP 候选（只读，不改账）。
 
 .DESCRIPTION
-    作为索引扫描之外的第二路召回：默认走零依赖本地字面相似度（标题/标签/正文分段 bigram + 词集合 Jaccard），
+    作为索引扫描之外的第二路召回：先做字面粗筛（标题/别名/触发词的 bigram、词或标签交集），
+    未命中的条目直接跳过；命中条目再走零依赖本地字面相似度（标题/标签/正文分段 bigram + 词集合 Jaccard）精排。
     本质是关键词/字面匹配，不是向量语义理解，对纯近义表述覆盖有限；真向量 embedding 后端为可选预留。
+    权重展示从 _索引.md 派生表读取重算值，不回读条目 frontmatter 已废弃的 weight 字段。
     脚本只输出候选排序，不写库、不改计数与权重。
 
 .PARAMETER Vault
@@ -70,6 +72,35 @@ function Get-SectionText {
     return ($buf -join ' ')
 }
 
+# 权重派生物：从 _索引.md 读取重算权重映射，不回读条目 frontmatter 已废弃的 weight 字段。
+$indexWeight = @{}
+$indexPath = Join-Path $expDir '_索引.md'
+if (Test-Path -LiteralPath $indexPath) {
+    foreach ($line in ((Read-TextFile -Path $indexPath) -split "`r?`n")) {
+        if ($line -notmatch 'EXP-(\d{4})') { continue }
+        $rid = "EXP-$($matches[1])"
+        foreach ($c in @($line.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })) {
+            if ($c -match '^L(\d+)(\(默认\))?$') { $indexWeight[$rid] = [int]$matches[1]; break }
+        }
+    }
+}
+
+# 粗筛：查询与条目标题/别名/触发词在 bigram、英文数字词或标签上任一交集即通过；
+# 未命中的条目直接跳过正文抽取与相似度精排，避免全量逐条现算。
+function Test-CoarseMatch {
+    param([string]$Query, [string]$DocTitle, [string]$DocTags, [string]$DocAlias, [string]$DocTrigger)
+    $qBigram = Get-BigramHash (Get-NormalizedText $Query)
+    $qWord   = Get-WordHash   (Get-NormalizedText $Query)
+    $docNorm = Get-NormalizedText ("$DocTitle $DocAlias $DocTrigger")
+    $dBigram = Get-BigramHash $docNorm
+    $dWord   = Get-WordHash $docNorm
+    foreach ($x in $qBigram) { if ($dBigram.Contains($x)) { return $true } }
+    foreach ($x in $qWord)   { if ($dWord.Contains($x))   { return $true } }
+    $qt = Split-TagList $Query; $dt = Split-TagList $DocTags
+    foreach ($t in $qt) { if ($dt -contains $t) { return $true } }
+    return $false
+}
+
 $candidates = New-Object System.Collections.Generic.List[object]
 
 Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Object {
@@ -79,18 +110,23 @@ Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Objec
     $d = $fm.Data
     if ($Grain -ne '' -and $d['grain'] -ne $Grain) { return }
 
-    $docBody = ((Get-SectionText $fm.Lines '适用场景') + ' ' +
+    $triggerText = (Get-SectionText $fm.Lines '适用场景')
+    # 粗筛不过的条目不抽正文、不进精排。
+    if (-not (Test-CoarseMatch -Query $Query -DocTitle $d['title'] -DocTags $d['tags'] -DocAlias $d['aliases'] -DocTrigger $triggerText)) { return }
+
+    $docBody = (($triggerText) + ' ' +
         (Get-SectionText $fm.Lines '做法') + ' ' +
         (Get-SectionText $fm.Lines '反例与失效条件') + ' ' + $d['aliases'])
 
     $score = Get-EntrySimilarity -QueryTitle $Query -QueryTags '' -QueryBody $Query `
         -DocTitle $d['title'] -DocTags $d['tags'] -DocBody $docBody
 
+    $cw = if ($indexWeight.ContainsKey($d['id'])) { $indexWeight[$d['id']] } else { $null }
     $candidates.Add([pscustomobject]@{
         Id       = $d['id']
         Title    = $d['title']
         Grain    = $d['grain']
-        Weight   = $d['weight']
+        Weight   = $cw
         Status   = $d['status']
         Score    = $score
     })
@@ -102,7 +138,8 @@ Write-Host "查询：$Query" -ForegroundColor Cyan
 if ($ranked.Count -eq 0) { Write-Host "库内无候选条目。" -ForegroundColor Yellow; exit 0 }
 
 $ranked | ForEach-Object {
-    Write-Host ("{0,-9} {1,-6} L{2,-4} {3}  相似度 {4}" -f $_.Id, $_.Grain, $_.Weight, $_.Title, $_.Score)
+    $w = if ($null -ne $_.Weight) { "L$($_.Weight)" } else { '-' }
+    Write-Host ("{0,-9} {1,-6} {2,-6} {3}  相似度 {4}" -f $_.Id, $_.Grain, $w, $_.Title, $_.Score)
 }
 Write-Host "`n提示：关键词召回只给候选排序；是否采用仍按协议 §2.2 做适用性过滤与权重裁决。" -ForegroundColor DarkGray
 exit 0

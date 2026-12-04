@@ -82,10 +82,14 @@ function Escape-Cell {
     return ($Text -replace '\|', '\|')
 }
 
-# 收集条目
+# 收集条目：按生命周期状态分三桶。
+#   活跃  = active / 已验证，进主表，开局先扫；
+#   候选  = 待评级，折叠在后，未确认前不进主表；
+#   归档  = 待废弃 / 已归档，默认不扫，仅复盘与淘汰时查阅。
 $expDir = Join-Path $vault '10-经验库'
-$rows = New-Object System.Collections.Generic.List[object]
-$archived = New-Object System.Collections.Generic.List[object]
+$active    = New-Object System.Collections.Generic.List[object]
+$candidate = New-Object System.Collections.Generic.List[object]
+$archived  = New-Object System.Collections.Generic.List[object]
 
 if (Test-Path -LiteralPath $expDir) {
     Get-ChildItem -LiteralPath $expDir -Filter '*.md' -File -Recurse | ForEach-Object {
@@ -110,7 +114,14 @@ if (Test-Path -LiteralPath $expDir) {
             Weight = $rec.Weight; Status = $d['status']; Confidence = $d['confidence']
             Uses = $rec.Uses; Wins = $rec.Wins; Losses = $rec.Losses; GradedMark = $gradedMark
         }
-        if ($d['status'] -eq '待废弃') { $archived.Add($row) } else { $rows.Add($row) }
+        switch ($d['status']) {
+            'active'  { $active.Add($row) }
+            '已验证'   { $active.Add($row) }
+            '待评级'   { $candidate.Add($row) }
+            '待废弃'   { $archived.Add($row) }
+            '已归档'   { $archived.Add($row) }
+            default   { $candidate.Add($row) }
+        }
     }
 }
 
@@ -123,22 +134,30 @@ function Format-IndexRows {
     return $sb.ToString().TrimEnd()
 }
 
+$tableHeader = @"
+| 编号 | 颗粒度 | 什么时候用（触发） | 一句话做法 | 别用的时候 | 权重 | 状态 | 置信度 | 出过几次力 |
+|---|---|---|---|---|---|---|---|---|
+"@
+
 $generated = @"
 # 经验索引
 
 <!-- GENERATED: 本文件由 scripts/build-index.ps1 自动生成，请勿手改；新增或改动条目后重跑该脚本重建。 -->
 
-> 一屏看完全部经验。开局先扫这里，命中才读全文。
+> 开局先扫「活跃经验」，命中才读全文；候选与归档折叠在后，默认不扫。
 
-## 一览
+## 活跃经验
 
-| 编号 | 颗粒度 | 什么时候用（触发） | 一句话做法 | 别用的时候 | 权重 | 状态 | 置信度 | 出过几次力 |
-|---|---|---|---|---|---|---|---|---|
-$(Format-IndexRows $rows)
+$tableHeader
+$(Format-IndexRows $active)
+
+## 候选（待评级）
+
+$(if ($candidate.Count -gt 0) { $tableHeader + "`n" + (Format-IndexRows $candidate) } else { '（空）' })
 
 ## 已归档
 
-$(if ($archived.Count -gt 0) { Format-IndexRows $archived } else { '（空）' })
+$(if ($archived.Count -gt 0) { $tableHeader + "`n" + (Format-IndexRows $archived) } else { '（空）' })
 "@
 
 $indexPath = Join-Path $expDir '_索引.md'
